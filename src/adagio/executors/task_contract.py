@@ -1,7 +1,7 @@
 import json
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable, TypeVar
 
 # Sentinel "plugin" name marking a task spec that imports raw data into a single
 # artifact instead of running a QIIME plugin action. Used to materialize a
@@ -53,13 +53,26 @@ def container_log_path(*, task_id: str, work_path: Path) -> Path:
     return (work_path / f"{task_file_stem(task_id)}_container.log").resolve()
 
 
+_T = TypeVar("_T")
+_U = TypeVar("_U")
+
+
+def map_collection(
+    values: list[_T] | dict[str, _T], transform: Callable[[_T], _U]
+) -> list[_U] | dict[str, _U]:
+    """Transform artifact values while retaining list order or explicit member keys."""
+    if isinstance(values, dict):
+        return {key: transform(value) for key, value in values.items()}
+    return [transform(value) for value in values]
+
+
 def build_task_spec(
     *,
     plugin: str,
     action: str,
     archive_inputs: dict[str, str],
     archive_input_materializations: dict[str, dict[str, Any]] | None,
-    archive_collection_inputs: dict[str, list[str]],
+    archive_collection_inputs: dict[str, list[str] | dict[str, str]],
     metadata_inputs: dict[str, str],
     params: dict[str, Any],
     metadata_column_kwargs: dict[str, dict[str, str]],

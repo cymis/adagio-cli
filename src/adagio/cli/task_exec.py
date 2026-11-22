@@ -18,6 +18,7 @@ from adagio.executors.telemetry import TaskTelemetry
 from adagio.executors.task_contract import (
     DATA_IMPORT_PLUGIN,
     build_result_manifest,
+    map_collection,
     read_json_file,
     write_json_file,
 )
@@ -56,7 +57,9 @@ def _run_task(spec: dict[str, Any]) -> None:
     archive_input_materializations: dict[str, dict[str, Any]] = spec.get(
         "archive_input_materializations", {}
     )
-    archive_collection_inputs: dict[str, list[str]] = spec.get("archive_collection_inputs", {})
+    archive_collection_inputs: dict[str, list[str] | dict[str, str]] = spec.get(
+        "archive_collection_inputs", {}
+    )
     metadata_inputs: dict[str, str] = spec.get("metadata_inputs", {})
     params: dict[str, Any] = spec.get("params", {})
     metadata_column_kwargs: dict[str, dict[str, str]] = spec.get("metadata_column_kwargs", {})
@@ -103,10 +106,10 @@ def _run_task(spec: dict[str, Any]) -> None:
                 kwargs[name] = _cache_loaded_input(cache=cache, value=loaded)
 
             for name, paths in archive_collection_inputs.items():
-                kwargs[name] = [
-                    _cache_loaded_input(cache=cache, value=Artifact.load(path))
-                    for path in paths
-                ]
+                kwargs[name] = map_collection(
+                    paths,
+                    lambda path: _cache_loaded_input(cache=cache, value=Artifact.load(path)),
+                )
 
             loaded_metadata: dict[str, Metadata] = {}
             for name, path in metadata_inputs.items():
@@ -236,7 +239,7 @@ def _stage_remote_inputs(spec: dict[str, Any]) -> tuple[dict[str, Any], list[dic
             for name, source in spec.get(field, {}).items()
         }
     result["archive_collection_inputs"] = {
-        name: [resolve(name, source) for source in sources]
+        name: map_collection(sources, lambda source: resolve(name, source))
         for name, sources in spec.get("archive_collection_inputs", {}).items()
     }
     return result, downloads

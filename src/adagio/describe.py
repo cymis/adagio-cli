@@ -187,10 +187,12 @@ def _append_input_lines(
                 available_ids.get(item.id, _unknown_reference(item.id)).label
                 for item in source.items
             ]
+            if source.style == "named":
+                labels = [f"{item.key}: {label}" for item, label in zip(source.items, labels)]
             _append_entry_line(
                 rendered,
                 name=input_name,
-                type_label="list",
+                type_label=source.style,
                 value_text=f"[{', '.join(labels)}]",
                 description=None,
                 user_description=None,
