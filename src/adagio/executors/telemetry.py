@@ -84,6 +84,24 @@ def _cell_counts(progress: Any) -> dict[str, int | None] | None:
     return {"total": total, **counts}
 
 
+def _complete_events(stream: Any) -> list[dict]:
+    """Read every whole line the worker has written so far."""
+    events = []
+    while True:
+        position = stream.tell()
+        line = stream.readline()
+        if not line.endswith("\n"):
+            # A writer may still be midway through a line.
+            stream.seek(position)
+            return events
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict):
+            events.append(event)
+
+
 @contextmanager
 def relay_task_progress(
     *,
@@ -110,24 +128,24 @@ def relay_task_progress(
                     # Once stopping begins, make one final pass over the file.
                     # EOF read before the stop signal can precede a final write.
                     draining = stopped.is_set()
-                    position = stream.tell()
-                    line = stream.readline()
-                    if line.endswith("\n"):
-                        try:
-                            event = json.loads(line)
-                        except ValueError:
-                            continue
-                        if not isinstance(event, dict):
-                            continue
+                    events = _complete_events(stream)
+                    # The worker writes its snapshots in order and each holds
+                    # the full counts. Sending only the last one read keeps a
+                    # slow or unreachable monitor from costing a post, with
+                    # its retries, for every cell.
+                    latest = None
+                    for event in events:
+                        counts = _cell_counts(event.get("cell_progress"))
+                        if counts is not None:
+                            latest = (event, counts)
+                    for event in events:
                         phase = event.get("phase")
                         if isinstance(phase, str) and phase in TASK_PHASES:
                             monitor.update_task_phase(task_id=task_id, phase=phase)
-                        counts = _cell_counts(event.get("cell_progress"))
-                        if counts is not None:
-                            monitor.update_cell_progress(task_id=task_id, **counts)
+                        if latest is not None and event is latest[0]:
+                            monitor.update_cell_progress(task_id=task_id, **latest[1])
+                    if events:
                         continue
-                    # A writer may still be midway through a line.
-                    stream.seek(position)
                     if draining:
                         return
                     stopped.wait(0.1)
