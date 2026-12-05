@@ -25,9 +25,12 @@ class FakeArtifact:
     @classmethod
     def load(cls, path: str) -> "FakeArtifact":
         if os.path.isdir(path):
-            raise ValueError(
-                "Archive does not contain a correctly formatted VERSION file."
-            )
+            # Rachis opens an unzipped artifact folder, but not a collection folder.
+            if not Path(path, "VERSION").is_file():
+                raise ValueError(
+                    "Archive does not contain a correctly formatted VERSION file."
+                )
+            return cls(Path(path, "label").read_text(encoding="utf-8"))
         return cls(Path(path).read_text(encoding="utf-8"))
 
     def save(self, destination: str) -> str:
@@ -161,3 +164,25 @@ def test_collection_output_feeds_next_task_with_keys_in_order(
         "mid": f"{prefix}mid",
     }
     assert list(read_sets) == ["zeta", "alpha", "mid"]
+
+
+def test_unzipped_artifact_folder_still_loads_as_one_artifact(
+    tmp_path: Path, compare: CompareAction
+) -> None:
+    # e.g. a cache's data/<uuid> folder: an artifact, not a collection.
+    artifact_dir = tmp_path / "data" / "uuid"
+    artifact_dir.mkdir(parents=True)
+    (artifact_dir / "VERSION").write_text("QIIME 2\narchive: 7\n", encoding="utf-8")
+    (artifact_dir / "label").write_text("unzipped", encoding="utf-8")
+
+    _run_task(
+        _spec(
+            tmp_path,
+            action="compare",
+            archive_inputs={"read_sets": str(artifact_dir)},
+            output="summary",
+            cache=False,
+        )
+    )
+
+    assert compare.received["read_sets"].label == "unzipped"

@@ -307,9 +307,10 @@ def _load_archive_input(
     from qiime2 import Artifact
 
     if not materialization:
-        if os.path.isdir(path):
-            # An upstream Collection[...] output is saved by Rachis as a folder
-            # of member archives plus a .order file. Load it keyed, in order.
+        from adagio.executors.container_support import is_saved_collection
+
+        if is_saved_collection(path):
+            # An upstream Collection[...] output. Load it keyed, in .order order.
             from rachis.sdk import ResultCollection
 
             return dict(ResultCollection.load(path).items())

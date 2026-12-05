@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import urldefrag
 from typing import Any, Iterable, Mapping
 
-from .container_support import is_uri
+from .container_support import is_saved_collection, is_uri
 
 # Read files in bounded chunks so a large fastq/manifest never has to be held in
 # memory in full just to fingerprint it.
@@ -65,11 +65,22 @@ def hash_file_bytes(path: str | Path) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
+def _collection_digest(folder: Path) -> list[dict[str, str]]:
+    """Digest a saved collection as ``[{key: member digest}, ...]`` in ``.order`` order.
+
+    Rachis saves each member as ``<key>.qza`` (``.qzv`` for a visualization).
+    """
+    keys = (folder / ".order").read_text(encoding="utf-8").splitlines()
+    members = {path.stem: path for path in folder.iterdir() if path.name != ".order"}
+    return [{key: hash_file_bytes(members.get(key, folder / key))} for key in keys]
+
+
 def _digest_input_value(value: Any, remote_digests: Mapping[str, str]) -> Any:
     """Content-digest a single resolved input value.
 
     * ``str`` that is a URI  -> the worker's digest, or URI identity if unresolved.
     * ``str`` local path     -> ``sha256`` of the file bytes (content address).
+    * ``str`` saved collection folder -> its ordered member keys and digests.
     * ``list``               -> element-wise (order preserved for collections).
     * ``dict``               -> key-sorted, values digested (named collection).
     * anything else          -> passed through canonicalized.
@@ -78,6 +89,8 @@ def _digest_input_value(value: Any, remote_digests: Mapping[str, str]) -> Any:
         if is_uri(value):
             key = hashlib.sha256(urldefrag(value)[0].encode()).hexdigest()
             return remote_digests.get(key, value)
+        if is_saved_collection(value):
+            return _collection_digest(Path(value))
         return hash_file_bytes(value)
     if isinstance(value, (list, tuple)):
         return [_digest_input_value(item, remote_digests) for item in value]

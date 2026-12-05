@@ -167,6 +167,16 @@ def is_uri(value: str) -> bool:
     return "://" in value
 
 
+def is_saved_collection(path: str | Path) -> bool:
+    """Whether ``path`` is a folder written by Rachis ``ResultCollection.save``.
+
+    That save writes one archive per member plus a ``.order`` file of the
+    member keys. An unzipped single artifact is also a folder, but has no
+    ``.order``.
+    """
+    return Path(path, ".order").is_file()
+
+
 def local_source_root() -> Path:
     """Return the local `adagio-cli/src` path for container PYTHONPATH."""
     source_root = _adagio_source_root()

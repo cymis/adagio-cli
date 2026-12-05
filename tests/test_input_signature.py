@@ -106,6 +106,36 @@ class InputSignatureTests(unittest.TestCase):
             )
         self.assertNotEqual(forward, reverse)
 
+    def test_saved_collection_folder_tracks_keys_order_and_members(self) -> None:
+        def signature(members: dict[str, str]) -> str:
+            # The folder layout Rachis ResultCollection.save writes.
+            folder = Path(tempfile.mkdtemp(dir=tmp))
+            for key, text in members.items():
+                _write(folder / f"{key}.qza", text)
+            _write(folder / ".order", "".join(f"{key}\n" for key in members))
+            return compute_input_signature(
+                params={}, inputs={"read_sets": str(folder)}, env="e"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = signature({"zeta": "z", "alpha": "a"})
+            # Content-addressed: the same collection in another folder matches.
+            self.assertEqual(signature({"zeta": "z", "alpha": "a"}), base)
+            self.assertNotEqual(signature({"zeta": "z", "beta": "a"}), base)
+            self.assertNotEqual(signature({"alpha": "a", "zeta": "z"}), base)
+            self.assertNotEqual(signature({"zeta": "z", "alpha": "changed"}), base)
+            # Same identity as the members passed by key.
+            members = [
+                {"zeta": _write(Path(tmp) / "z.qza", "z")},
+                {"alpha": _write(Path(tmp) / "a.qza", "a")},
+            ]
+            self.assertEqual(
+                compute_input_signature(
+                    params={}, inputs={"read_sets": members}, env="e"
+                ),
+                base,
+            )
+
     def test_environment_reference_docker_with_digest(self) -> None:
         self.assertEqual(
             environment_reference(
