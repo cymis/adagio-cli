@@ -290,6 +290,10 @@ def _run_data_import(spec: dict[str, Any], *, telemetry: TaskTelemetry) -> None:
 def _cache_loaded_input(*, cache: Any, value: Any) -> Any:
     if cache is None:
         return value
+    if isinstance(value, dict):
+        # A pool holds single results, so a keyed collection is cached member
+        # by member under the same keys.
+        return {key: cache.process_pool.save(member) for key, member in value.items()}
     return cache.process_pool.save(value)
 
 
@@ -303,6 +307,12 @@ def _load_archive_input(
     from qiime2 import Artifact
 
     if not materialization:
+        if os.path.isdir(path):
+            # An upstream Collection[...] output is saved by Rachis as a folder
+            # of member archives plus a .order file. Load it keyed, in order.
+            from rachis.sdk import ResultCollection
+
+            return dict(ResultCollection.load(path).items())
         return Artifact.load(path)
 
     if materialization.get("mode") != "raw":
