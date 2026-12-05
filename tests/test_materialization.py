@@ -292,7 +292,7 @@ class MaterializationTests(unittest.TestCase):
             )
         )
 
-        with patch.dict(sys.modules, {"qiime2": SimpleNamespace(Artifact=artifact)}):
+        with patch.dict(sys.modules, {"rachis": SimpleNamespace(Artifact=artifact)}):
             loaded = _load_archive_input(
                 action=action,
                 input_name="data",
@@ -326,7 +326,7 @@ class MaterializationTests(unittest.TestCase):
             )
         )
 
-        with patch.dict(sys.modules, {"qiime2": SimpleNamespace(Artifact=artifact)}):
+        with patch.dict(sys.modules, {"rachis": SimpleNamespace(Artifact=artifact)}):
             loaded = _load_archive_input(
                 action=action,
                 input_name="seqs",

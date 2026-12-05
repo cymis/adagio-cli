@@ -83,17 +83,17 @@ def worker(tmp_path, monkeypatch):
             plugins={"test": SimpleNamespace(actions={"action": Action()})}
         )
 
-    qiime = ModuleType("qiime2")
+    qiime = ModuleType("rachis")
     qiime.Artifact, qiime.Cache, qiime.Metadata = Artifact, Cache, object
-    sdk = ModuleType("qiime2.sdk")
+    sdk = ModuleType("rachis.sdk")
     sdk.PluginManager = manager
     sdk.Results = lambda names, values: SimpleNamespace(**dict(zip(names, values)))
     sdk.ResultCollection = dict
-    util = ModuleType("qiime2.core.type.util")
+    util = ModuleType("rachis.core.type.util")
     util.is_collection_type = lambda value: False
-    monkeypatch.setitem(sys.modules, "qiime2", qiime)
-    monkeypatch.setitem(sys.modules, "qiime2.sdk", sdk)
-    monkeypatch.setitem(sys.modules, "qiime2.core.type.util", util)
+    monkeypatch.setitem(sys.modules, "rachis", qiime)
+    monkeypatch.setitem(sys.modules, "rachis.sdk", sdk)
+    monkeypatch.setitem(sys.modules, "rachis.core.type.util", util)
     monkeypatch.setattr(task_exec, "_build_invocation", lambda **kwargs: "invocation")
     monkeypatch.setattr(task_exec, "action_output_context", nullcontext)
     monkeypatch.setattr(task_exec.time, "monotonic", lambda: clock[0])
@@ -242,6 +242,43 @@ def test_relay_ignores_partial_lines_and_drains_on_error(tmp_path):
         TaskTelemetry(str(path)).phase("using_cache")
         raise RuntimeError("worker failed")
     assert seen == ["checking_cache", "using_cache"]
+
+
+def test_relay_reports_cell_completions_before_worker_exit(tmp_path):
+    progress = tmp_path / "progress.jsonl"
+    observed = threading.Event()
+    snapshots = []
+
+    class RecordingMonitor(Monitor):
+        def update_cell_progress(self, *, task_id, total, completed, failed, cached):
+            snapshots.append((task_id, total, completed, failed, cached))
+            if completed == 1:
+                observed.set()
+
+    with relay_task_progress(path=progress, monitor=RecordingMonitor(), task_id="square"):
+        telemetry = TaskTelemetry(str(progress))
+        telemetry.cells(total=None, completed=0)
+        telemetry.cells(total=3, completed=1)
+        assert observed.wait(2)
+        with progress.open("a") as stream:
+            for invalid in (
+                {"completed": True, "total": 3},
+                {"completed": 4, "total": 3},
+                {"completed": 2, "failed": 2, "total": 3},
+                {"completed": 1, "cached": 2, "total": 3},
+                {"completed": 1, "failed": -1, "total": None},
+            ):
+                stream.write(json.dumps({"cell_progress": invalid}) + "\n")
+            # A worker that reports only completed and total still counts.
+            stream.write('{"cell_progress":{"completed":2,"total":3}}\n')
+        telemetry.cells(total=3, completed=2, failed=1, cached=1)
+
+    assert snapshots == [
+        ("square", None, 0, 0, 0),
+        ("square", 3, 1, 0, 0),
+        ("square", 3, 2, 0, 0),
+        ("square", 3, 2, 1, 1),
+    ]
 
 
 def test_worker_and_environment_times_are_separate_and_legacy_manifests_work():

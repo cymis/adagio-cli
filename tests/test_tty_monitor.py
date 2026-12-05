@@ -8,6 +8,18 @@ from adagio.monitor.tty import RichMonitor, _TaskState, _elapsed
 
 
 class RichMonitorTests(unittest.TestCase):
+    def test_mapped_task_preserves_cell_count_on_failure(self) -> None:
+        output = io.StringIO()
+        monitor = RichMonitor(console=Console(file=output, width=120))
+        monitor.queue_task(task_id="square", label="Square samples")
+        monitor.start_task(task_id="square")
+        counts = {"completed": 0, "failed": 0, "cached": 0}
+        monitor.update_cell_progress(task_id="square", total=3, **{**counts, "completed": 1})
+        # An unplanned total keeps the last known counter.
+        monitor.update_cell_progress(task_id="square", total=None, **counts)
+        monitor.finish_task(task_id="square", status="failed")
+        self.assertIn("1/3", output.getvalue().splitlines()[-1])
+
     def test_progress_auto_refresh_is_disabled(self) -> None:
         monitor = RichMonitor(console=Console(file=io.StringIO()))
 

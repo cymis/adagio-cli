@@ -1,0 +1,28 @@
+{
+  "type": "pipeline",
+  "signature": {
+    "inputs": [{
+      "id": "06c6576d-e695-4a5b-a22c-a04e07e6e330", "name": "samples", "type": "CounterSamples",
+      "ast": {"type": "expression", "name": "CounterSamples", "builtin": false, "fields": [], "predicate": null},
+      "required": true
+    }],
+    "parameters": [],
+    "outputs": [{
+      "id": "bf487a5d-8812-45fb-9114-35b66c0662fd", "name": "incremented", "type": "CounterSamples",
+      "ast": {"type": "expression", "name": "CounterSamples", "builtin": false, "fields": [], "predicate": null}
+    }]
+  },
+  "graph": [{
+    "kind": "plugin-action", "id": "8356b55c-96c8-43bc-8a39-f6ebc0d2a4d6", "name": "square_samples",
+    "plugin": "adagio_cell_demo", "action": "square_samples",
+    "inputs": {"samples": {"kind": "archive", "id": "06c6576d-e695-4a5b-a22c-a04e07e6e330"}},
+    "parameters": {"delay_seconds": {"kind": "literal", "value": 9}},
+    "outputs": {"squares": {"kind": "archive", "id": "89397d6c-5ff7-4190-b969-bb184ebc7da5"}}
+  }, {
+    "kind": "plugin-action", "id": "f341a87b-0694-46e8-8645-2b78eb60d0e7", "name": "add_one",
+    "plugin": "adagio_cell_demo", "action": "add_one",
+    "inputs": {"squares": {"kind": "archive", "id": "89397d6c-5ff7-4190-b969-bb184ebc7da5"}},
+    "parameters": {},
+    "outputs": {"incremented": {"kind": "archive", "id": "bf487a5d-8812-45fb-9114-35b66c0662fd"}}
+  }]
+}

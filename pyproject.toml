@@ -83,7 +83,7 @@ plugins = ['pydantic.mypy']
 
 [[tool.mypy.overrides]]
 
-module = ["qiime2.*"]
+module = ["rachis.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

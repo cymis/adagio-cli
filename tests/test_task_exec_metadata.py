@@ -47,12 +47,12 @@ class FakePluginManager:
 
 class TaskExecMetadataTests(unittest.TestCase):
     def test_saves_requested_metadata_view_beside_archive_output(self) -> None:
-        qiime2 = types.ModuleType("qiime2")
-        qiime2.Artifact = FakeArtifact
-        qiime2.Cache = object
-        qiime2.Metadata = FakeMetadata
-        qiime2_sdk = types.ModuleType("qiime2.sdk")
-        qiime2_sdk.PluginManager = FakePluginManager
+        rachis = types.ModuleType("rachis")
+        rachis.Artifact = FakeArtifact
+        rachis.Cache = object
+        rachis.Metadata = FakeMetadata
+        rachis_sdk = types.ModuleType("rachis.sdk")
+        rachis_sdk.PluginManager = FakePluginManager
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -78,7 +78,7 @@ class TaskExecMetadataTests(unittest.TestCase):
 
             with patch.dict(
                 sys.modules,
-                {"qiime2": qiime2, "qiime2.sdk": qiime2_sdk},
+                {"rachis": rachis, "rachis.sdk": rachis_sdk},
             ), patch(
                 "adagio.cli.task_exec.action_output_context",
                 side_effect=nullcontext,

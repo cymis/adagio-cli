@@ -47,8 +47,8 @@ def _run_task(spec: dict[str, Any]) -> None:
         _run_data_import(spec, telemetry=telemetry)
         return
 
-    from qiime2 import Artifact, Cache, Metadata
-    from qiime2.sdk import PluginManager
+    from rachis import Artifact, Cache, Metadata
+    from rachis.sdk import PluginManager
 
     plugin_name: str = spec["plugin"]
     action_name: str = spec["action"]
@@ -153,7 +153,12 @@ def _run_task(spec: dict[str, Any]) -> None:
             else:
                 telemetry.phase("running")
                 with telemetry.measure("action_seconds"), action_output_context():
-                    results = action(**kwargs)
+                    if getattr(action.signature, "is_mapped", False):
+                        from adagio.executors.mapped_action import run_mapped_action
+
+                        results = run_mapped_action(action, kwargs, telemetry)
+                    else:
+                        results = action(**kwargs)
 
     if not reused:
         telemetry.phase("saving")
@@ -201,7 +206,7 @@ def _stage_remote_inputs(spec: dict[str, Any]) -> tuple[dict[str, Any], list[dic
         if materialization or declared_type == "RawData":
             raise ValueError("URL inputs support QIIME artifacts and metadata, not raw imports.")
 
-        from qiime2 import Artifact, Metadata
+        from rachis import Artifact, Metadata
 
         def validate(path: str) -> dict[str, str]:
             try:
@@ -300,7 +305,7 @@ def _load_archive_input(
     path: str,
     materialization: Mapping[str, Any] | None,
 ) -> Any:
-    from qiime2 import Artifact
+    from rachis import Artifact
 
     if not materialization:
         return Artifact.load(path)
@@ -446,8 +451,8 @@ def _load_cached_results(
 
     telemetry.phase("using_cache")
     with telemetry.measure("cache_load_seconds"):
-        from qiime2.core.type.util import is_collection_type
-        from qiime2.sdk import ResultCollection, Results
+        from rachis.core.type.util import is_collection_type
+        from rachis.sdk import ResultCollection, Results
 
         try:
             cached_outputs = named_pool.index[invocation]
@@ -479,12 +484,19 @@ def _build_invocation(*, action: Any, kwargs: dict[str, Any]) -> Any:
 
     plugin = action.plugin_id.replace("_", "-")
     plugin_action = f"{plugin}:{action.id}"
-    collated_inputs = action.signature.collate_inputs(**kwargs)
-    callable_args = action.signature.coerce_user_input(**collated_inputs)
-    arguments = []
-    for name, value in callable_args.items():
-        arguments.append({name: value})
-    return HashableInvocation(plugin_action, arguments)
+    signature = action.signature
+    collated = signature.collate_inputs(**kwargs)
+    if hasattr(signature, "normalize_arguments"):
+        from rachis.sdk import ResultCollection
+
+        arguments = signature.normalize_arguments(**collated)
+        # Rachis indexes collections in their declared List or Collection shape.
+        for name, value in arguments.items():
+            if name in signature.inputs and isinstance(value, ResultCollection):
+                arguments[name] = signature._shape_collection_input(value, signature.inputs[name])
+    else:
+        arguments = signature.coerce_user_input(**collated)
+    return HashableInvocation(plugin_action, [{name: value} for name, value in arguments.items()])
 
 
 def _validate_collection_order(collection_order: list[Any]) -> bool:
@@ -526,7 +538,7 @@ def _coerce_param(*, action: Any, name: str, value: Any) -> Any:
     qiime_type = getattr(parameters[name], "qiime_type", None)
     if qiime_type is None:
         return value
-    from qiime2.sdk.util import parse_primitive
+    from rachis.sdk.util import parse_primitive
 
     return parse_primitive(qiime_type, value)
 

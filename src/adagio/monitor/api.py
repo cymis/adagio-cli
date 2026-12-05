@@ -54,6 +54,22 @@ class Monitor:
         """Report what a task is doing, independently of subtask progress."""
         return None
 
+    def update_cell_progress(
+        self,
+        *,
+        task_id: str,
+        total: int | None,
+        completed: int,
+        failed: int,
+        cached: int,
+    ) -> None:
+        """Report a mapped action's cells: planned, with a result, failed, and reused.
+
+        ``total`` is None until the cells have been planned. ``completed`` includes
+        the ``cached`` cells.
+        """
+        return None
+
     def advance_task(
         self, *, task_id: str, advance: int = 1, message: str | None = None
     ) -> None:
