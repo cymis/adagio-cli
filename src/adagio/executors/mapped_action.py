@@ -40,4 +40,8 @@ def run_mapped_action(action, kwargs, telemetry):
     with ParallelConfig(), CellReportingContext(telemetry=telemetry) as ctx:
         # The total stays blank until Rachis has planned the cells.
         telemetry.cells(total=None, completed=0)
-        return Results._result(ctx.get_action(action.plugin_id, action.id)(**kwargs))
+        # ctx.get_action would look the plugin up again by name with every
+        # underscore turned into a hyphen, which misses a plugin registered
+        # with an underscore. Bind the action the worker already resolved.
+        call = action._outer_bind(lambda: CellReportingContext(action, parent=ctx))
+        return Results._result(call(**kwargs))

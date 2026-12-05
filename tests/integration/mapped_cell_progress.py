@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 from adagio_cell_demo import SampleValuesFormat, plugin
 from rachis import Artifact
+from rachis.sdk import PluginManager
 
 from adagio.cli.task_exec import _run_task
 
@@ -91,6 +92,13 @@ class MappedProgressTests(unittest.TestCase):
     def test_empty_axis(self):
         _run_task(self.task(""))
         self.assertEqual(self.counts(), self.run_counts(0))
+
+    def test_plugin_registered_with_an_underscore_in_its_name(self):
+        # Rachis's own lookup by name turns every underscore into a hyphen.
+        registered = {"cell_demo": plugin}
+        with patch.dict(PluginManager().plugins, registered, clear=True):
+            _run_task({**self.task("s1\t1\ns2\t2\n"), "plugin": "cell_demo"})
+        self.assertEqual(self.counts(), self.run_counts(2))
 
     def rows(self, archive):
         with ZipFile(archive) as result:
