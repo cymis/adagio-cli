@@ -1,5 +1,6 @@
+import re
 import typing as t
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class _BaseTask(BaseModel):
@@ -100,8 +101,16 @@ class ArchiveCollectionItemVal(BaseModel):
 
 class ArchiveCollectionInputVal(BaseModel):
     kind: t.Literal["archive-collection"]
-    style: t.Literal["list"]
+    style: t.Literal["list", "named"]
     items: list[ArchiveCollectionItemVal]
+
+    @model_validator(mode="after")
+    def validate_member_keys(self):
+        if self.style == "named":
+            keys = [item.key for item in self.items]
+            if len(keys) != len(set(keys)) or any(not re.fullmatch(r"[\w+.~-]+", k) for k in keys):
+                raise ValueError("Named collection keys must be unique, nonempty and valid.")
+        return self
 
 
 class OutputVal(BaseModel):

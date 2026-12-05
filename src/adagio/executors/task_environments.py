@@ -379,7 +379,7 @@ class TaskEnvironmentExecutor(PipelineExecutor):
 
         archive_inputs: dict[str, str] = {}
         archive_input_materializations: dict[str, dict[str, object]] = {}
-        archive_collection_inputs: dict[str, list[str]] = {}
+        archive_collection_inputs: dict[str, list[str] | dict[str, str]] = {}
         metadata_inputs: dict[str, str] = {}
         for name, src in task.inputs.items():
             if src.kind == "archive":
@@ -397,6 +397,18 @@ class TaskEnvironmentExecutor(PipelineExecutor):
                         archive_input_materializations[name] = _dump_materialization(
                             materialization
                         )
+            elif src.kind == "archive-collection" and src.style == "named":
+                members = {}
+                for item in src.items:
+                    if item.id in state.missing_optional_ids:
+                        continue
+                    path = state.scope[item.id]
+                    if not isinstance(path, str):
+                        raise ValueError(f"Named collection member {item.key!r} must be a single artifact.")
+                    members[item.key] = path
+                # With every member absent, the action uses its own default.
+                if members:
+                    archive_collection_inputs[name] = members
             elif src.kind == "archive-collection":
                 values = _present_collection_item_values(
                     items=src.items,
@@ -504,9 +516,13 @@ class TaskEnvironmentExecutor(PipelineExecutor):
         try:
             signature_inputs: dict[str, object] = {}
             signature_inputs.update(archive_inputs)
-            signature_inputs.update(
-                {name: values for name, values in archive_collection_inputs.items()}
-            )
+            for name, values in archive_collection_inputs.items():
+                # Member order is observable by the consuming action.
+                signature_inputs[name] = (
+                    [{key: path} for key, path in values.items()]
+                    if isinstance(values, dict)
+                    else values
+                )
             signature_inputs.update(metadata_inputs)
             input_signature = compute_input_signature(
                 params=resolved_params,
