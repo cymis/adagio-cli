@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 using [PEP 440](https://packaging.python.org/en/latest/specifications/version-specifiers/) version strings for Python releases.
 
+## 0.1.5a1 - 2026-12-04
+
+### Added
+
+- Run mapped actions through Rachis and report per-unit progress to the runtime monitor.
+- Preserve named collection members when passing artifacts between steps.
+- Save and publish collection outputs as folders, preserving the previous collection if a replacement fails.
+
 ## 0.1.4 - 2026-11-11
 
 ### Fixed
