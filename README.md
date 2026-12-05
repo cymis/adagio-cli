@@ -39,9 +39,15 @@ prefix = "/opt/conda/envs/qiime2-2026.1"
 dada2 = { kind = "conda", prefix = "/opt/conda/envs/q2-dada2" }
 ```
 
-The environment must already exist and contain QIIME 2 plus the plugins needed
-by the pipeline. Adagio enters it with `conda run`; it does not create or manage
-the environment.
+The environment must already exist and contain Rachis 2026.1 or newer (the
+framework formerly called the QIIME 2 Framework) plus the plugins needed by the
+pipeline. Adagio enters it with `conda run`; it does not create or manage the
+environment. A Docker image needs the same: Python, Rachis 2026.1 or newer and
+the plugins.
+
+A mapped action, one that Rachis splits into a cell per sample, still runs as
+one task in one environment. Rachis runs its cells there with its own worker
+settings, and Adagio reports how many cells it planned, finished and failed.
 
 ## Task resource requests
 

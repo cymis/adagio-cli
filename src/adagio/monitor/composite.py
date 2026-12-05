@@ -51,6 +51,10 @@ class CompositeMonitor(Monitor):
         for monitor in self._monitors:
             monitor.update_task_phase(task_id=task_id, phase=phase)
 
+    def update_cell_progress(self, *, task_id: str, **counts: int | None) -> None:
+        for monitor in self._monitors:
+            monitor.update_cell_progress(task_id=task_id, **counts)
+
     def advance_task(
         self, *, task_id: str, advance: int = 1, message: str | None = None
     ) -> None:

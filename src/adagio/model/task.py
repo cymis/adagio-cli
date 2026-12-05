@@ -68,7 +68,7 @@ class DataImportTask(_BaseTask):
         raise NotImplementedError(f"Unsupported parameter kind for {name!r}: {param.kind}")
 
     def exec(self, ctx, params, scope):
-        from qiime2 import Artifact
+        from rachis import Artifact
 
         src = self.inputs["source"]
         if src.id not in scope:

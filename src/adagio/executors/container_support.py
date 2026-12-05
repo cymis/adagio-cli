@@ -4,9 +4,10 @@ import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from rich.console import Console
+if TYPE_CHECKING:
+    from rich.console import Console
 
 HOST_MOUNT_POINT = "/host"
 STAGED_CONTAINER_PYTHON_ROOT = ".adagio-container-python"
@@ -201,7 +202,7 @@ def record_container_output(*, log_path: Path, stdout_text: str, stderr_text: st
         pass
 
 
-def print_filtered_container_stderr(*, console: Console, stderr_text: str) -> None:
+def print_filtered_container_stderr(*, console: "Console", stderr_text: str) -> None:
     """Print relevant stderr lines while dropping known noisy platform warnings."""
     if not stderr_text:
         return

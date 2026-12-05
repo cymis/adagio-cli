@@ -36,10 +36,10 @@ def build_plugin_metadata(plugin: Any, plugin_name: str) -> dict[str, str]:
 
 def generate_qapi_plugin_index() -> dict[str, Any]:
     """List registered QIIME plugins without building their full interfaces."""
-    import qiime2
-    import qiime2.sdk
+    import rachis
+    import rachis.sdk
 
-    plugin_manager = qiime2.sdk.PluginManager()
+    plugin_manager = rachis.sdk.PluginManager()
     plugins = []
     for plugin_name in sorted(plugin_manager.plugins):
         plugin = plugin_manager.plugins[plugin_name]
@@ -53,7 +53,7 @@ def generate_qapi_plugin_index() -> dict[str, Any]:
         )
 
     return {
-        "qiime_version": qiime2.__version__,
+        "qiime_version": rachis.__version__,
         "plugins": plugins,
     }
 
@@ -207,13 +207,13 @@ def generate_qapi_payload(
     on_skipped_private_action: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Generate a QAPI payload for all plugins or a selected subset."""
-    import qiime2
-    import qiime2.core.transform as transform
-    import qiime2.sdk
-    from qiime2.core.type.grammar import IntersectionExp, PredicateExp, UnionExp
-    from qiime2.core.type.meta import TypeExp, TypeVarExp
+    import rachis
+    import rachis.core.transform as transform
+    import rachis.sdk
+    from rachis.core.type.grammar import IntersectionExp, PredicateExp, UnionExp
+    from rachis.core.type.meta import TypeExp, TypeVarExp
 
-    plugin_manager = qiime2.sdk.PluginManager()
+    plugin_manager = rachis.sdk.PluginManager()
 
     def flatten_type_maps(qiime_type: Any) -> Any:
         if isinstance(qiime_type, TypeVarExp):
@@ -255,7 +255,7 @@ def generate_qapi_payload(
         def has_metadata_transformation(key: str) -> bool:
             artifact_class = plugin_manager.artifact_classes[key]
             from_type = transform.ModelType.from_view_type(artifact_class.format)
-            to_type = transform.ModelType.from_view_type(qiime2.Metadata)
+            to_type = transform.ModelType.from_view_type(rachis.Metadata)
             return from_type.has_transformation(to_type)
 
         return _add_metadata_flag(ast, has_metadata_transformation)
@@ -263,7 +263,7 @@ def generate_qapi_payload(
     def iter_metadata_transformer_source_types() -> Iterator[
         tuple[str, dict[str, Any]]
     ]:
-        to_type = transform.ModelType.from_view_type(qiime2.Metadata)
+        to_type = transform.ModelType.from_view_type(rachis.Metadata)
         for _, artifact_class in sorted(plugin_manager.artifact_classes.items()):
             try:
                 from_type = transform.ModelType.from_view_type(artifact_class.format)
@@ -350,7 +350,7 @@ def generate_qapi_payload(
         }
 
     def optional_desc(value: Any) -> str | None:
-        no_value = qiime2.core.type.signature.__NoValueMeta  # type: ignore[attr-defined]
+        no_value = rachis.core.type.signature.__NoValueMeta  # type: ignore[attr-defined]
         return value if type(value) is not no_value else None
 
     def build_inspect_dict(action: Any) -> dict[str, Any]:
@@ -451,7 +451,7 @@ def generate_qapi_payload(
             }
 
     return {
-        "qiime_version": qiime2.__version__,
+        "qiime_version": rachis.__version__,
         "schema_version": schema_version,
         "data": qapi,
     }

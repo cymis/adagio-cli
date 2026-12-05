@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "adagio-cell-demo"
+version = "0.1.0"
+description = "Sample-mapped arithmetic actions for the Adagio cell-counter demo"
+requires-python = ">=3.10"
+dependencies = ["rachis==2027.1.0a1"]
+
+[project.entry-points."rachis.plugins"]
+adagio-cell-demo = "adagio_cell_demo:plugin"
+
+[tool.setuptools]
+py-modules = ["adagio_cell_demo"]

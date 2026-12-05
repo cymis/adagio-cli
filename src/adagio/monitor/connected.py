@@ -4,6 +4,7 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from threading import Lock
 from typing import Any
 
 from .api import Monitor
@@ -52,6 +53,7 @@ class ConnectedMonitor(Monitor):
         self._token = token if token is not None else os.getenv("RUNTIME_TOKEN")
         self._buffer: deque[dict[str, Any]] = deque(maxlen=max(buffer_limit, 1))
         self._max_retries = max(max_retries, 0)
+        self._post_lock = Lock()
 
     # -- lifecycle events -----------------------------------------------------
     def start_pipeline(self, *, total_tasks: int = 0) -> None:
@@ -101,6 +103,9 @@ class ConnectedMonitor(Monitor):
 
     def update_task_phase(self, *, task_id: str, phase: str) -> None:
         self._post(event="task_progress", task_id=task_id, phase=phase)
+
+    def update_cell_progress(self, *, task_id: str, **counts: int | None) -> None:
+        self._post(event="task_progress", task_id=task_id, cell_progress=counts)
 
     def advance_task(
         self, *, task_id: str, advance: int = 1, message: str | None = None
@@ -167,9 +172,10 @@ class ConnectedMonitor(Monitor):
     def _post(self, **payload: Any) -> None:
         # Drain any previously-buffered events first so ordering is preserved as
         # best it can be, then send the new one.
-        self._drain_buffer()
-        if not self._send(payload):
-            self._buffer.append(payload)
+        with self._post_lock:
+            self._drain_buffer()
+            if not self._send(payload):
+                self._buffer.append(payload)
 
     def _drain_buffer(self) -> None:
         while self._buffer:
