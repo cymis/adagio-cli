@@ -65,14 +65,19 @@ def hash_file_bytes(path: str | Path) -> str:
     return f"sha256:{digest.hexdigest()}"
 
 
-def _collection_digest(folder: Path) -> list[dict[str, str]]:
-    """Digest a saved collection as ``[{key: member digest}, ...]`` in ``.order`` order.
+def _collection_member_digest(folder: Path, key: str) -> str:
+    """Match the file that Rachis ResultCollection.load selects for this key."""
+    for suffix in ("", ".qza", ".qzv"):
+        member = folder / f"{key}{suffix}"
+        if member.is_file():
+            return hash_file_bytes(member)
+    return f"missing:{folder / key}"
 
-    Rachis saves each member as ``<key>.qza`` (``.qzv`` for a visualization).
-    """
+
+def _collection_digest(folder: Path) -> list[dict[str, str]]:
+    """Digest a saved collection as ``[{key: member digest}, ...]`` in ``.order`` order."""
     keys = (folder / ".order").read_text(encoding="utf-8").splitlines()
-    members = {path.stem: path for path in folder.iterdir() if path.name != ".order"}
-    return [{key: hash_file_bytes(members.get(key, folder / key))} for key in keys]
+    return [{key: _collection_member_digest(folder, key)} for key in keys]
 
 
 def _digest_input_value(value: Any, remote_digests: Mapping[str, str]) -> Any:
