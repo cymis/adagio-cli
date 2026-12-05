@@ -751,7 +751,7 @@ def _save_outputs(
 
         publish_destination = None
         try:
-            shutil.copy2(source_path, destination)
+            _copy_saved_output(source_path, destination)
             if output.name in arguments.publish:
                 publish_destination = resolve_output_destination(
                     output_name=output.name,
@@ -763,7 +763,7 @@ def _save_outputs(
                 if publish_parent:
                     os.makedirs(publish_parent, exist_ok=True)
                 if Path(publish_destination).resolve() != Path(destination).resolve():
-                    shutil.copy2(destination, publish_destination)
+                    _copy_saved_output(Path(destination), publish_destination)
         except Exception as exc:  # noqa: BLE001
             if monitor is not None:
                 monitor.finish_output(
@@ -783,3 +783,19 @@ def _save_outputs(
                     status="succeeded",
                 )
             state.saved_output_ids.add(output.id)
+
+
+def _copy_saved_output(source: Path, destination: str) -> None:
+    """Copy a saved result: one archive file, or a Collection's folder.
+
+    Rachis saves a Collection as a folder of member archives plus a ``.order``
+    file. An earlier saved collection at the destination is replaced whole, so
+    members it had and the new one lacks do not linger. Any other existing
+    folder is left alone, and the copy refuses to merge into it.
+    """
+    if not source.is_dir():
+        shutil.copy2(source, destination)
+        return
+    if os.path.isfile(os.path.join(destination, ".order")):
+        shutil.rmtree(destination)
+    shutil.copytree(source, destination)

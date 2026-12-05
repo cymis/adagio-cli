@@ -179,6 +179,80 @@ class SerialRunnerOutputTests(unittest.TestCase):
             self.assertEqual(published.read_text(encoding="utf-8"), "published")
             self.assertEqual(monitor.saved_outputs[0][2], str(normal))
 
+    def _run_collection_output(self, root: Path, members: dict[str, str]) -> None:
+        """Run one task whose output is a Collection, saved the way Rachis saves it."""
+        output_def = FakeOutputDef(id="out-1", name="parts")
+        pipeline = FakePipeline(
+            tasks=[FakeTask(id="task-1", outputs={"parts": FakeEndpoint("out-1")})],
+            outputs=[output_def],
+        )
+        arguments = AdagioArguments(
+            inputs={},
+            parameters={},
+            outputs=str(root / "outputs"),
+            publish={"parts": str(root / "published" / "parts")},
+        )
+
+        def resolve_task(task, state, console):  # noqa: ANN001
+            del task, console
+            produced = state.work_path / "task-1_parts"
+            produced.mkdir()
+            for key, text in members.items():
+                (produced / f"{key}.qza").write_text(text, encoding="utf-8")
+            (produced / ".order").write_text(
+                "".join(f"{key}\n" for key in members), encoding="utf-8"
+            )
+            state.scope["out-1"] = str(produced)
+            return False
+
+        run_serial_pipeline(
+            pipeline=pipeline,
+            arguments=arguments,
+            resolve_task=resolve_task,
+            finish_outputs=_save_outputs,
+            monitor=RecordingMonitor(),
+        )
+
+    def test_collection_output_is_saved_and_published_as_a_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._run_collection_output(root, {"zeta": "z", "alpha": "a"})
+
+            for folder in (root / "outputs" / "parts", root / "published" / "parts"):
+                self.assertEqual(
+                    sorted(path.name for path in folder.iterdir()),
+                    [".order", "alpha.qza", "zeta.qza"],
+                )
+                self.assertEqual(
+                    (folder / ".order").read_text(encoding="utf-8"), "zeta\nalpha\n"
+                )
+
+    def test_rerun_replaces_an_earlier_saved_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._run_collection_output(root, {"zeta": "z", "alpha": "a"})
+            self._run_collection_output(root, {"mid": "m"})
+
+            for folder in (root / "outputs" / "parts", root / "published" / "parts"):
+                self.assertEqual(
+                    sorted(path.name for path in folder.iterdir()),
+                    [".order", "mid.qza"],
+                )
+
+    def test_collection_output_never_merges_into_another_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            existing = root / "outputs" / "parts"
+            existing.mkdir(parents=True)
+            (existing / "notes.txt").write_text("keep", encoding="utf-8")
+
+            with self.assertRaises(FileExistsError):
+                self._run_collection_output(root, {"zeta": "z"})
+
+            self.assertEqual(
+                [path.name for path in existing.iterdir()], ["notes.txt"]
+            )
+
     def test_collection_input_manifest_expands_to_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
