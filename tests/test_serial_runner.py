@@ -1,3 +1,5 @@
+import errno
+import shutil
 import tempfile
 import unittest
 from dataclasses import dataclass, field
@@ -24,6 +26,7 @@ class FakeEndpoint:
 class FakeOutputDef:
     id: str
     name: str
+    type: str = "SingleInt"
 
 
 @dataclass(frozen=True)
@@ -179,9 +182,13 @@ class SerialRunnerOutputTests(unittest.TestCase):
             self.assertEqual(published.read_text(encoding="utf-8"), "published")
             self.assertEqual(monitor.saved_outputs[0][2], str(normal))
 
-    def _run_collection_output(self, root: Path, members: dict[str, str]) -> None:
+    def _run_collection_output(
+        self, root: Path, members: dict[str, str], *, normal=None, publish=None
+    ) -> None:
         """Run one task whose output is a Collection, saved the way Rachis saves it."""
-        output_def = FakeOutputDef(id="out-1", name="parts")
+        output_def = FakeOutputDef(
+            id="out-1", name="parts", type="Collection[SingleInt]"
+        )
         pipeline = FakePipeline(
             tasks=[FakeTask(id="task-1", outputs={"parts": FakeEndpoint("out-1")})],
             outputs=[output_def],
@@ -189,8 +196,8 @@ class SerialRunnerOutputTests(unittest.TestCase):
         arguments = AdagioArguments(
             inputs={},
             parameters={},
-            outputs=str(root / "outputs"),
-            publish={"parts": str(root / "published" / "parts")},
+            outputs={"parts": str(normal or root / "outputs" / "parts")},
+            publish={"parts": str(publish or root / "published" / "parts")},
         )
 
         def resolve_task(task, state, console):  # noqa: ANN001
@@ -249,9 +256,92 @@ class SerialRunnerOutputTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 self._run_collection_output(root, {"zeta": "z"})
 
-            self.assertEqual(
-                [path.name for path in existing.iterdir()], ["notes.txt"]
+            self.assertEqual([path.name for path in existing.iterdir()], ["notes.txt"])
+
+    def test_failed_collection_copy_preserves_the_last_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            published = root / "published" / "parts"
+            self._run_collection_output(root, {"old": "original"})
+            copytree = shutil.copytree
+
+            def out_of_space(source, destination, *args, **kwargs):
+                if Path(destination).is_relative_to(published.parent):
+                    Path(destination).mkdir()
+                    (Path(destination) / "new.qza").write_text("partial")
+                    raise OSError(errno.ENOSPC, "disk full")
+                return copytree(source, destination, *args, **kwargs)
+
+            with patch("shutil.copytree", side_effect=out_of_space):
+                with self.assertRaisesRegex(OSError, "disk full"):
+                    self._run_collection_output(root, {"new": "replacement"})
+            self.assertEqual((published / ".order").read_text(), "old\n")
+            self.assertEqual((published / "old.qza").read_text(), "original")
+            self.assertFalse((published / "new.qza").exists())
+            self.assertEqual(list(published.parent.iterdir()), [published])
+
+    def test_failed_collection_install_restores_the_previous_publication(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            published = root / "published" / "parts"
+            self._run_collection_output(root, {"old": "original"})
+            rename = Path.rename
+
+            def fail_install(source, destination):
+                if destination == published and source.name == "incoming":
+                    raise OSError("install failed")
+                return rename(source, destination)
+
+            with patch.object(Path, "rename", fail_install):
+                with self.assertRaisesRegex(OSError, "install failed"):
+                    self._run_collection_output(root, {"new": "replacement"})
+            self.assertEqual((published / "old.qza").read_text(), "original")
+            self.assertEqual((published / ".order").read_text(), "old\n")
+            self.assertEqual(list(published.parent.iterdir()), [published])
+
+    def test_equal_collection_destinations_share_one_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            destination = root / "parts"
+            with patch("shutil.copytree", wraps=shutil.copytree) as copytree:
+                self._run_collection_output(
+                    root, {"a": "value"}, normal=destination, publish=destination
+                )
+            copytree.assert_called_once()
+            self.assertEqual((destination / "a.qza").read_text(), "value")
+
+    def test_collection_destinations_cannot_contain_one_another(self) -> None:
+        for normal_is_parent in (True, False):
+            with (
+                self.subTest(normal_is_parent=normal_is_parent),
+                tempfile.TemporaryDirectory() as tmpdir,
+            ):
+                root = Path(tmpdir)
+                parent = root / "collection"
+                child = parent / "nested"
+                parent.mkdir()
+                (parent / ".order").write_text("old\n")
+                (parent / "old.qza").write_text("original")
+                normal, publish = (
+                    (parent, child) if normal_is_parent else (child, parent)
+                )
+                with self.assertRaisesRegex(ValueError, "overlap"):
+                    self._run_collection_output(
+                        root, {"new": "x"}, normal=normal, publish=publish
+                    )
+                self.assertEqual((parent / "old.qza").read_text(), "original")
+                self.assertEqual((parent / ".order").read_text(), "old\n")
+                self.assertFalse(child.exists())
+
+    def test_collection_folder_name_does_not_supply_a_publish_suffix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            normal, publish = root / "results.v1", root / "share"
+            self._run_collection_output(
+                root, {"a": "value"}, normal=normal, publish=publish
             )
+            self.assertEqual((publish / "a.qza").read_text(), "value")
+            self.assertFalse((root / "share.v1").exists())
 
     def test_collection_input_manifest_expands_to_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:

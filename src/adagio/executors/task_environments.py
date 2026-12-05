@@ -1,6 +1,7 @@
 import inspect
 import os
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +26,12 @@ from .base import (
 )
 from .cache_support import ExecutionCacheConfig
 from .common import prune_to_targets, task_label
-from .path_utils import resolve_output_destination
+from .path_utils import (
+    check_collection_destination,
+    check_output_overlaps,
+    planned_output_paths,
+    resolve_output_destination,
+)
 from .serial_runner import SerialExecutionState, TaskOutcome, run_serial_pipeline
 from .signature import compute_input_signature, environment_reference
 from .task_contract import (
@@ -713,9 +719,13 @@ def _save_outputs(
     monitor: Monitor | None,
     require_all: bool = True,
 ) -> None:
+    if not state.saved_output_ids:
+        check_output_overlaps(
+            planned_output_paths(sig, arguments, state.expected_output_ids)
+        )
     if isinstance(arguments.outputs, str):
         os.makedirs(arguments.outputs, exist_ok=True)
-
+    output_names = [item.name for item in sig.outputs]
     for output in sig.outputs:
         if output.id in state.saved_output_ids:
             continue
@@ -734,42 +744,54 @@ def _save_outputs(
             continue
 
         source_path = Path(state.scope[output.id])
+        collection = source_path.is_dir()
+        suffix = "" if collection else source_path.suffix
         destination = resolve_output_destination(
             output_name=output.name,
-            output_names=[item.name for item in sig.outputs],
+            output_names=output_names,
             outputs=arguments.outputs,
-            suffix=source_path.suffix,
+            suffix=suffix,
         )
-
-        parent = os.path.dirname(destination)
-        if parent:
-            os.makedirs(parent, exist_ok=True)
 
         if monitor is not None and not state.save_output_started:
             monitor.start_save_output()
             state.save_output_started = True
 
-        publish_destination = None
+        writing = destination
         try:
-            _copy_saved_output(source_path, destination)
+            destinations = [Path(destination)]
             if output.name in arguments.publish:
-                publish_destination = resolve_output_destination(
-                    output_name=output.name,
-                    output_names=[item.name for item in sig.outputs],
-                    outputs=arguments.publish,
-                    suffix=Path(destination).suffix,
+                published = Path(
+                    resolve_output_destination(
+                        output_name=output.name,
+                        output_names=output_names,
+                        outputs=arguments.publish,
+                        suffix=suffix,
+                    )
                 )
-                publish_parent = os.path.dirname(publish_destination)
-                if publish_parent:
-                    os.makedirs(publish_parent, exist_ok=True)
-                if Path(publish_destination).resolve() != Path(destination).resolve():
-                    _copy_saved_output(Path(destination), publish_destination)
+                if published.resolve() != destinations[0].resolve():
+                    destinations.append(published)
+            if collection:
+                check_output_overlaps(
+                    [("worker result", source_path, True)]
+                    + [(output.name, path, True) for path in destinations]
+                )
+                for path in destinations:
+                    writing = str(path)
+                    check_collection_destination(path)
+            for path in destinations:
+                writing = str(path)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if collection:
+                    _copy_collection(source_path, path)
+                else:
+                    shutil.copy2(source_path, path)
         except Exception as exc:  # noqa: BLE001
             if monitor is not None:
                 monitor.finish_output(
                     output_id=output.id,
                     output_name=output.name,
-                    destination=publish_destination or destination,
+                    destination=writing,
                     status="failed",
                     error=str(exc),
                 )
@@ -785,17 +807,33 @@ def _save_outputs(
             state.saved_output_ids.add(output.id)
 
 
-def _copy_saved_output(source: Path, destination: str) -> None:
-    """Copy a saved result: one archive file, or a Collection's folder.
-
-    Rachis saves a Collection as a folder of member archives plus a ``.order``
-    file. An earlier saved collection at the destination is replaced whole, so
-    members it had and the new one lacks do not linger. Any other existing
-    folder is left alone, and the copy refuses to merge into it.
-    """
-    if not source.is_dir():
-        shutil.copy2(source, destination)
-        return
-    if os.path.isfile(os.path.join(destination, ".order")):
-        shutil.rmtree(destination)
-    shutil.copytree(source, destination)
+def _copy_collection(source: Path, destination: Path) -> None:
+    # Keep both renames on the destination filesystem. A failed or partial
+    # copy touches only the staging directory, even on a first publication.
+    staging = Path(
+        tempfile.mkdtemp(prefix=".adagio-collection-", dir=destination.parent)
+    )
+    incoming = staging / "incoming"
+    previous = staging / "previous"
+    installed = False
+    try:
+        shutil.copytree(source, incoming)
+        check_collection_destination(destination)
+        if destination.exists():
+            destination.rename(previous)
+        try:
+            incoming.rename(destination)
+            installed = True
+        except BaseException:
+            if previous.exists():
+                try:
+                    previous.rename(destination)
+                except OSError as exc:
+                    raise OSError(
+                        f"Could not restore {destination}. Previous collection at {previous}"
+                    ) from exc
+            raise
+    finally:
+        # A failed rollback must leave its only good copy available for recovery.
+        if installed or not previous.exists():
+            shutil.rmtree(staging)
