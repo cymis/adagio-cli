@@ -41,7 +41,7 @@ class _Launcher:
         return TaskExecutionResult(outputs={})
 
 
-def _request_for(inputs, scope, tmp_path):
+def _request_for(inputs, scope, tmp_path, missing=()):
     launcher = _Launcher()
     executor = TaskEnvironmentExecutor(
         environment_resolver=_Resolver(), launchers={launcher.kind: launcher}
@@ -52,6 +52,7 @@ def _request_for(inputs, scope, tmp_path):
     })
     state = SerialExecutionState(
         cwd=tmp_path, work_path=tmp_path, params={}, scope=scope, cache_config=None,
+        missing_optional_ids=set(missing),
     )
     executor._resolve_task(task, state, None)
     return launcher.request.archive_collection_inputs
@@ -64,3 +65,13 @@ def test_builder_bindings_keep_named_keys_and_list_order(tmp_path):
     assert _request_for(named, scope, tmp_path)["tables"] == {"raw": "/x.qza", "filtered": "/y.qza"}
     listed = {"tables": {"kind": "archive-collection", "style": "list", "items": items}}
     assert _request_for(listed, scope, tmp_path)["tables"] == ["/x.qza", "/y.qza"]
+
+
+@pytest.mark.parametrize("style", ["named", "list"])
+def test_a_collection_with_every_member_absent_is_left_to_the_action_default(style, tmp_path):
+    items = [{"key": "raw", "id": "x"}, {"key": "filtered", "id": "y"}]
+    inputs = {"tables": {"kind": "archive-collection", "style": style, "items": items}}
+    assert _request_for(inputs, {}, tmp_path, missing=["x", "y"]) == {}
+    assert _request_for(inputs, {"y": "/y.qza"}, tmp_path, missing=["x"])["tables"] == (
+        {"filtered": "/y.qza"} if style == "named" else ["/y.qza"]
+    )

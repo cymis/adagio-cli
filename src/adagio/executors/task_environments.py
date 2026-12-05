@@ -406,7 +406,9 @@ class TaskEnvironmentExecutor(PipelineExecutor):
                     if not isinstance(path, str):
                         raise ValueError(f"Named collection member {item.key!r} must be a single artifact.")
                     members[item.key] = path
-                archive_collection_inputs[name] = members
+                # With every member absent, the action uses its own default.
+                if members:
+                    archive_collection_inputs[name] = members
             elif src.kind == "archive-collection":
                 values = _present_collection_item_values(
                     items=src.items,
