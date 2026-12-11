@@ -1,7 +1,0 @@
-[parsl]
-strategy = "none"
-
-[[parsl.executors]]
-class = "ThreadPoolExecutor"
-label = "default"
-max_threads = 4

@@ -89,6 +89,19 @@ class MappedProgressTests(unittest.TestCase):
         self.assertEqual(len(counts), 5)
         self.assertFalse((self.root / "output.qza").exists())
 
+    def test_each_cell_is_reported_before_the_next_one_starts(self):
+        seen = []
+
+        def record_then_square(samples, delay_seconds):
+            seen.append(self.counts()[-1])
+            return samples * samples
+
+        with patch.object(
+            plugin.methods["square_samples"], "_callable", record_then_square
+        ):
+            _run_task(self.task("s1\t1\ns2\t2\ns3\t3\n"))
+        self.assertEqual(seen, [self.snapshot(n, 3) for n in range(3)])
+
     def test_empty_axis(self):
         _run_task(self.task(""))
         self.assertEqual(self.counts(), self.run_counts(0))

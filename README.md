@@ -46,8 +46,8 @@ environment. A Docker image needs the same: Python, Rachis 2026.1 or newer and
 the plugins.
 
 A mapped action, one that Rachis splits into a cell per sample, still runs as
-one task in one environment. Rachis runs its cells there with its own worker
-settings, and Adagio reports how many cells it planned, finished and failed.
+one task in one environment. Its cells run there one after another, and Adagio
+reports how many cells Rachis planned and how many have finished or failed.
 
 ## Task resource requests
 
