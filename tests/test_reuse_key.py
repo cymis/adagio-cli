@@ -10,7 +10,7 @@ def optional(default):
     return SimpleNamespace(has_default=lambda: True, default=default)
 
 
-def test_key_has_every_input_then_every_parameter(monkeypatch):
+def test_key_matches_the_provenance_of_an_earlier_run(monkeypatch):
     for name in ("rachis", "rachis.core", "rachis.core.type"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
     signature_module = ModuleType("rachis.core.type.signature")
@@ -33,12 +33,14 @@ def test_key_has_every_input_then_every_parameter(monkeypatch):
             name: kwargs[name] for name in declared if name in kwargs
         },
     )
+    # The plugin registered under a name with an underscore in it.
+    plugin = SimpleNamespace(name="cell_demo")
     action = SimpleNamespace(plugin_id="cell_demo", id="sum_samples", signature=signature)
     kwargs = {"samples": "artifact"}
 
     task_exec._materialize_defaults(action=action, kwargs=kwargs)
 
-    assert task_exec._build_invocation(action=action, kwargs=kwargs) == (
-        "cell-demo:sum_samples",
+    assert task_exec._build_invocation(plugin=plugin, action=action, kwargs=kwargs) == (
+        "cell_demo:sum_samples",
         [{"samples": "artifact"}, {"more_samples": None}, {"start": 0}],
     )

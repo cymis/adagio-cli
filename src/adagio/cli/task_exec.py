@@ -144,7 +144,11 @@ def _run_task(spec: dict[str, Any]) -> None:
             recycle_context = nullcontext()
         with recycle_context:
             cached_results = _load_cached_results(
-                cache=cache, action=action, kwargs=kwargs, telemetry=telemetry
+                cache=cache,
+                plugin=plugin,
+                action=action,
+                kwargs=kwargs,
+                telemetry=telemetry,
             )
             if recycle_pool is not None:
                 telemetry.timings["cache_lookup_seconds"] = (
@@ -452,7 +456,12 @@ def _materialize_defaults(*, action: Any, kwargs: dict[str, Any]) -> None:
 
 
 def _load_cached_results(
-    *, cache: Any, action: Any, kwargs: dict[str, Any], telemetry: TaskTelemetry
+    *,
+    cache: Any,
+    plugin: Any,
+    action: Any,
+    kwargs: dict[str, Any],
+    telemetry: TaskTelemetry,
 ) -> Any:
     if cache is None:
         return None
@@ -464,7 +473,7 @@ def _load_cached_results(
     with telemetry.measure("cache_index_seconds"):
         named_pool.create_index()
     with telemetry.measure("cache_match_seconds"):
-        invocation = _build_invocation(action=action, kwargs=kwargs)
+        invocation = _build_invocation(plugin=plugin, action=action, kwargs=kwargs)
     if invocation not in named_pool.index:
         return None
 
@@ -498,11 +507,12 @@ def _load_cached_results(
         return Results(loaded_outputs.keys(), loaded_outputs.values())
 
 
-def _build_invocation(*, action: Any, kwargs: dict[str, Any]) -> Any:
+def _build_invocation(*, plugin: Any, action: Any, kwargs: dict[str, Any]) -> Any:
     from rachis.core.type.signature import HashableInvocation
 
-    plugin = action.plugin_id.replace("_", "-")
-    plugin_action = f"{plugin}:{action.id}"
+    # Provenance records the name a plugin registered under, which may hold
+    # an underscore that its id cannot be turned back into.
+    plugin_action = f"{plugin.name}:{action.id}"
     signature = action.signature
     collated = signature.collate_inputs(**kwargs)
     if hasattr(signature, "normalize_arguments"):

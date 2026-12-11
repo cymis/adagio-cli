@@ -136,7 +136,12 @@ class MappedProgressTests(unittest.TestCase):
     def reused_on_second_run(self, spec):
         _run_task(spec)
         _run_task(spec)
-        return json.loads((self.root / "next.json").read_text())["reused"]
+        return json.loads(Path(spec["result_manifest"]).read_text())["reused"]
+
+    def test_action_of_a_plugin_named_with_an_underscore_is_reused(self):
+        # Provenance records the name a plugin registered under.
+        with patch.object(plugin, "name", "adagio_cell_demo"):
+            self.assertTrue(self.reused_on_second_run(self.task("s1\t1\ns2\t2\n")))
 
     def test_action_with_an_unconnected_optional_input_is_reused(self):
         _run_task(self.task("s1\t1\ns2\t2\ns3\t3\n"))
