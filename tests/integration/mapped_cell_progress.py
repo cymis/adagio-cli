@@ -133,6 +133,32 @@ class MappedProgressTests(unittest.TestCase):
         self.assertEqual(self.counts("next.jsonl"), [])
         self.assertEqual(self.rows(self.root / "next.qza"), [b"total\t14"])
 
+    def reused_on_second_run(self, spec):
+        _run_task(spec)
+        _run_task(spec)
+        return json.loads((self.root / "next.json").read_text())["reused"]
+
+    def test_action_with_an_unconnected_optional_input_is_reused(self):
+        _run_task(self.task("s1\t1\ns2\t2\ns3\t3\n"))
+        spec = self.next_task("sum_samples", "samples", "total", params={})
+        self.assertTrue(self.reused_on_second_run(spec))
+
+    def test_action_with_a_parameter_listed_before_an_input_is_reused(self):
+        first = self.task("s1\t1\ns2\t2\ns3\t3\n")
+        _run_task(first)
+        spec = self.next_task(
+            "sum_samples",
+            "samples",
+            "total",
+            params={"start": 5},
+            archive_inputs={
+                "samples": str(self.root / "output.qza"),
+                "more_samples": first["archive_inputs"]["samples"],
+            },
+        )
+        self.assertTrue(self.reused_on_second_run(spec))
+        self.assertEqual(self.rows(self.root / "next.qza"), [b"total\t25"])
+
 
 if __name__ == "__main__":
     unittest.main()
