@@ -39,9 +39,11 @@ image = "adagio-cell-demo:rachis-2027.1.0a1"
 
 ## Tests
 
-The integration tests cover the counts for a mapped action, a failed cell, an empty axis, whole-node reuse, a second action reading the first one's saved output, an action that is not mapped, a plugin registered with an underscore in its name, and reuse of an action whose optional input is left unconnected or whose function declares a parameter before an input. Run them with the local Parsl configuration, which uses threads.
+The integration tests cover the counts for a mapped action, a failed cell, an empty axis, whole-node reuse, a second action reading the first one's saved output, an action that is not mapped, and a plugin registered with an underscore in its name. Run them with the local Parsl configuration, which uses threads.
 
 ```sh
 QIIME2_CONFIG="$PWD/tests/integration/cell-progress-parsl.toml" \
   python tests/integration/mapped_cell_progress.py
 ```
+
+They also cover reuse on a second run for an action whose optional input is left unconnected, an action whose function declares a parameter before an input, and an action from a plugin registered with an underscore in its name.
