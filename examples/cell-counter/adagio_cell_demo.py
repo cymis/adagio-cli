@@ -70,10 +70,17 @@ def add_one(
     return squares + 1
 
 
-def sum_samples(samples: SampleValuesFormat) -> SampleValuesFormat:
+def sum_samples(
+    samples: SampleValuesFormat,
+    start: int = 0,
+    more_samples: SampleValuesFormat = None,
+) -> SampleValuesFormat:
     result = SampleValuesFormat()
-    with samples.open() as stream:
-        total = sum(int(line.rstrip("\n").split("\t")[1]) for line in stream)
+    total = start
+    for values in (samples, more_samples):
+        if values is not None:
+            with values.open() as stream:
+                total += sum(int(line.rstrip("\n").split("\t")[1]) for line in stream)
     with result.open() as stream:
         stream.write(f"total\t{total}\n")
     return result
@@ -123,11 +130,15 @@ plugin.methods.register_function(
 )
 plugin.methods.register_function(
     function=sum_samples,
-    inputs={"samples": CounterSamples},
-    parameters={},
+    inputs={"samples": CounterSamples, "more_samples": CounterSamples},
+    parameters={"start": Int},
     outputs=[("total", CounterSamples)],
     name="Sum samples",
     description="Add every sample value into one total. Runs once on the whole artifact.",
-    input_descriptions={"samples": "One integer per named sample."},
+    input_descriptions={
+        "samples": "One integer per named sample.",
+        "more_samples": "A second set of values to include in the total.",
+    },
+    parameter_descriptions={"start": "The number the total starts from."},
     output_descriptions={"total": "One row named total."},
 )

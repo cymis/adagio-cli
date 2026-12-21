@@ -130,7 +130,7 @@ def _run_task(spec: dict[str, Any]) -> None:
             for name, value in params.items():
                 kwargs[name] = _coerce_param(action=action, name=name, value=value)
 
-            _materialize_default_parameters(action=action, kwargs=kwargs)
+            _materialize_defaults(action=action, kwargs=kwargs)
 
         if recycle_pool is not None and cache is None:
             raise ValueError("A recycle pool requires a configured cache path.")
@@ -144,7 +144,11 @@ def _run_task(spec: dict[str, Any]) -> None:
             recycle_context = nullcontext()
         with recycle_context:
             cached_results = _load_cached_results(
-                cache=cache, action=action, kwargs=kwargs, telemetry=telemetry
+                cache=cache,
+                plugin=plugin,
+                action=action,
+                kwargs=kwargs,
+                telemetry=telemetry,
             )
             if recycle_pool is not None:
                 telemetry.timings["cache_lookup_seconds"] = (
@@ -433,21 +437,31 @@ def _archive_input_type(*, action: Any, input_name: str) -> str:
     )
 
 
-def _materialize_default_parameters(*, action: Any, kwargs: dict[str, Any]) -> None:
-    signature = getattr(action, "signature", None)
-    parameters = getattr(signature, "parameters", None)
-    if not isinstance(parameters, Mapping):
-        return
+def _materialize_defaults(*, action: Any, kwargs: dict[str, Any]) -> None:
+    """Give every input and parameter that was left unset its default.
 
-    for name, spec in parameters.items():
-        has_default = getattr(spec, "has_default", None)
-        if name in kwargs or not callable(has_default) or not has_default():
+    Rachis does the same when it binds a call, so the provenance that reuse is
+    looked up by records an unconnected optional input as ``None``.
+    """
+    signature = getattr(action, "signature", None)
+    for group in ("inputs", "parameters"):
+        specs = getattr(signature, group, None)
+        if not isinstance(specs, Mapping):
             continue
-        kwargs[name] = spec.default
+        for name, spec in specs.items():
+            has_default = getattr(spec, "has_default", None)
+            if name in kwargs or not callable(has_default) or not has_default():
+                continue
+            kwargs[name] = spec.default
 
 
 def _load_cached_results(
-    *, cache: Any, action: Any, kwargs: dict[str, Any], telemetry: TaskTelemetry
+    *,
+    cache: Any,
+    plugin: Any,
+    action: Any,
+    kwargs: dict[str, Any],
+    telemetry: TaskTelemetry,
 ) -> Any:
     if cache is None:
         return None
@@ -459,7 +473,7 @@ def _load_cached_results(
     with telemetry.measure("cache_index_seconds"):
         named_pool.create_index()
     with telemetry.measure("cache_match_seconds"):
-        invocation = _build_invocation(action=action, kwargs=kwargs)
+        invocation = _build_invocation(plugin=plugin, action=action, kwargs=kwargs)
     if invocation not in named_pool.index:
         return None
 
@@ -493,11 +507,12 @@ def _load_cached_results(
         return Results(loaded_outputs.keys(), loaded_outputs.values())
 
 
-def _build_invocation(*, action: Any, kwargs: dict[str, Any]) -> Any:
+def _build_invocation(*, plugin: Any, action: Any, kwargs: dict[str, Any]) -> Any:
     from rachis.core.type.signature import HashableInvocation
 
-    plugin = action.plugin_id.replace("_", "-")
-    plugin_action = f"{plugin}:{action.id}"
+    # Provenance records the name a plugin registered under, which may hold
+    # an underscore that its id cannot be turned back into.
+    plugin_action = f"{plugin.name}:{action.id}"
     signature = action.signature
     collated = signature.collate_inputs(**kwargs)
     if hasattr(signature, "normalize_arguments"):
@@ -510,7 +525,12 @@ def _build_invocation(*, action: Any, kwargs: dict[str, Any]) -> Any:
                 arguments[name] = signature._shape_collection_input(value, signature.inputs[name])
     else:
         arguments = signature.coerce_user_input(**collated)
-    return HashableInvocation(plugin_action, [{name: value} for name, value in arguments.items()])
+    # Rachis indexes an invocation from its provenance, which lists every input
+    # and then every parameter, whatever order the action's function declares.
+    names = [*signature.inputs, *signature.parameters]
+    return HashableInvocation(
+        plugin_action, [{name: arguments[name]} for name in names if name in arguments]
+    )
 
 
 def _validate_collection_order(collection_order: list[Any]) -> bool:
