@@ -6,7 +6,7 @@ The input is a two-column TSV file with a sample ID and an integer per row. Give
 
 ## How Adagio runs it
 
-Adagio runs every action in its own environment, one action after another. Inside that environment it calls the action through Rachis, which runs the samples in parallel with its own default worker settings. Adagio reports the cells Rachis has planned, finished and failed, so each node shows a counter such as `2/3`. An action that is not mapped runs as one unit and shows no counter.
+Adagio runs every action in its own environment, one action after another. Inside that environment it calls the action through Rachis, which runs the samples one after another. Adagio reports the cells Rachis has planned, finished and failed, so each node shows a counter such as `2/3`. An action that is not mapped runs as one unit and shows no counter.
 
 ## Run the example
 
@@ -39,9 +39,8 @@ image = "adagio-cell-demo:rachis-2027.1.0a1"
 
 ## Tests
 
-The integration tests cover the counts for a mapped action, a failed cell, an empty axis, whole-node reuse, a second action reading the first one's saved output, an action that is not mapped, and a plugin registered with an underscore in its name. Run them with the local Parsl configuration, which uses threads.
+The integration tests cover the counts for a mapped action, a failed cell, an empty axis, whole-node reuse, a second action reading the first one's saved output, an action that is not mapped, a plugin registered with an underscore in its name, and each cell being reported before the next one starts. Run them in an environment that has Rachis and this example installed.
 
 ```sh
-QIIME2_CONFIG="$PWD/tests/integration/cell-progress-parsl.toml" \
-  python tests/integration/mapped_cell_progress.py
+python tests/integration/mapped_cell_progress.py
 ```
