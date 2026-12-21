@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 using [PEP 440](https://packaging.python.org/en/latest/specifications/version-specifiers/) version strings for Python releases.
 
+## 0.1.5 - 2026-12-21
+
+### Added
+
+- Calls each action through Rachis inside the action's own environment. For a mapped action, one that Rachis splits into a cell per sample, the cells run one after another and the run reports how many are planned, finished and failed.
+- Accepts named members on a collection input, so the names reach the action instead of `0`, `1`, `2`.
+- Passes a collection output on to the next step, and saves or publishes a collection output as a folder. If replacing an earlier collection fails, the earlier one is kept.
+
+### Changed
+
+- Imports the framework as `rachis` everywhere. A plugin environment or image needs Rachis 2026.1 or newer, and no longer needs `rich` or the old `qiime2` module name.
+
+### Fixed
+
+- Reuses a finished step that the cache lookup used to miss: a step with an unconnected optional input, an action that declares a parameter before an input, and a plugin registered with an underscore in its name. Before, such a step and every step after it ran again on a rerun.
+
 ## 0.1.4 - 2026-11-11
 
 ### Fixed

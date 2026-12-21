@@ -89,6 +89,19 @@ class MappedProgressTests(unittest.TestCase):
         self.assertEqual(len(counts), 5)
         self.assertFalse((self.root / "output.qza").exists())
 
+    def test_each_cell_is_reported_before_the_next_one_starts(self):
+        seen = []
+
+        def record_then_square(samples, delay_seconds):
+            seen.append(self.counts()[-1])
+            return samples * samples
+
+        with patch.object(
+            plugin.methods["square_samples"], "_callable", record_then_square
+        ):
+            _run_task(self.task("s1\t1\ns2\t2\ns3\t3\n"))
+        self.assertEqual(seen, [self.snapshot(n, 3) for n in range(3)])
+
     def test_empty_axis(self):
         _run_task(self.task(""))
         self.assertEqual(self.counts(), self.run_counts(0))
@@ -132,6 +145,37 @@ class MappedProgressTests(unittest.TestCase):
         _run_task(self.next_task("sum_samples", "samples", "total", params={}))
         self.assertEqual(self.counts("next.jsonl"), [])
         self.assertEqual(self.rows(self.root / "next.qza"), [b"total\t14"])
+
+    def reused_on_second_run(self, spec):
+        _run_task(spec)
+        _run_task(spec)
+        return json.loads(Path(spec["result_manifest"]).read_text())["reused"]
+
+    def test_action_of_a_plugin_named_with_an_underscore_is_reused(self):
+        # Provenance records the name a plugin registered under.
+        with patch.object(plugin, "name", "adagio_cell_demo"):
+            self.assertTrue(self.reused_on_second_run(self.task("s1\t1\ns2\t2\n")))
+
+    def test_action_with_an_unconnected_optional_input_is_reused(self):
+        _run_task(self.task("s1\t1\ns2\t2\ns3\t3\n"))
+        spec = self.next_task("sum_samples", "samples", "total", params={})
+        self.assertTrue(self.reused_on_second_run(spec))
+
+    def test_action_with_a_parameter_listed_before_an_input_is_reused(self):
+        first = self.task("s1\t1\ns2\t2\ns3\t3\n")
+        _run_task(first)
+        spec = self.next_task(
+            "sum_samples",
+            "samples",
+            "total",
+            params={"start": 5},
+            archive_inputs={
+                "samples": str(self.root / "output.qza"),
+                "more_samples": first["archive_inputs"]["samples"],
+            },
+        )
+        self.assertTrue(self.reused_on_second_run(spec))
+        self.assertEqual(self.rows(self.root / "next.qza"), [b"total\t25"])
 
 
 if __name__ == "__main__":
