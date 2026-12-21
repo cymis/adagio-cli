@@ -15,7 +15,12 @@ from ..executors.cache_support import (
     REUSE_HELP,
     resolve_cache_config,
 )
-from ..executors.path_utils import is_directory_path, resolve_output_destination
+from ..executors.path_utils import (
+    check_collection_destination,
+    check_output_overlaps,
+    is_directory_path,
+    planned_output_paths,
+)
 from ..bundled_config import apply_bundled_config, bundled_config
 from ..model.arguments import AdagioArguments
 from ..model.pipeline import AdagioPipeline
@@ -499,28 +504,21 @@ def _refuse_unusable_paths(
         )
 
     blocked = []
-    output_names = [output.name for output in sig.outputs]
-    for output in sig.outputs:
-        label = f"output:{output.name}"
-        if label in unused:
-            continue
-        # QIIME saves visualizations as .qzv and artifacts as .qza. Resolve
-        # the same filename the save will use before checking permissions.
-        suffix = ".qzv" if output.type == "Visualization" else ".qza"
-        for paths in (arguments.outputs, arguments.publish):
-            if isinstance(paths, dict) and output.name not in paths:
+    paths = planned_output_paths(sig, arguments, output_ids)
+    try:
+        check_output_overlaps(paths)
+    except ValueError as exc:
+        blocked.append(str(exc))
+    for name, path, collection in paths:
+        if collection:
+            try:
+                check_collection_destination(path)
+            except FileExistsError as exc:
+                blocked.append(f"output:{name} ({exc})")
                 continue
-            path = resolve_output_destination(
-                output_name=output.name,
-                output_names=output_names,
-                outputs=paths,
-                suffix=suffix,
-            )
-            if "://" in path:
-                continue
-            blocker = _save_blocker(path)
-            if blocker is not None:
-                blocked.append(f"{label} ({path!r}: cannot write to {blocker})")
+        blocker = _save_blocker(str(path))
+        if blocker is not None:
+            blocked.append(f"output:{name} ({str(path)!r}: cannot write to {blocker})")
     if blocked:
         raise SystemExit(
             "Outputs cannot be saved on this machine: "

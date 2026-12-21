@@ -60,10 +60,7 @@ class CondaTaskEnvironmentLauncher(TaskEnvironmentLauncher):
             archive_input_materializations=(
                 dict(request.archive_input_materializations or {})
             ),
-            archive_collection_inputs={
-                name: list(values)
-                for name, values in request.archive_collection_inputs.items()
-            },
+            archive_collection_inputs=dict(request.archive_collection_inputs),
             metadata_inputs=dict(request.metadata_inputs),
             params=dict(request.params),
             metadata_column_kwargs=dict(request.metadata_column_kwargs),

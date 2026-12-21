@@ -106,6 +106,55 @@ class InputSignatureTests(unittest.TestCase):
             )
         self.assertNotEqual(forward, reverse)
 
+    def test_saved_collection_folder_tracks_keys_order_and_members(self) -> None:
+        def signature(members: dict[str, str]) -> str:
+            # The folder layout Rachis ResultCollection.save writes.
+            folder = Path(tempfile.mkdtemp(dir=tmp))
+            for key, text in members.items():
+                _write(folder / f"{key}.qza", text)
+            _write(folder / ".order", "".join(f"{key}\n" for key in members))
+            return compute_input_signature(
+                params={}, inputs={"read_sets": str(folder)}, env="e"
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = signature({"zeta": "z", "alpha": "a"})
+            # Content-addressed: the same collection in another folder matches.
+            self.assertEqual(signature({"zeta": "z", "alpha": "a"}), base)
+            self.assertNotEqual(signature({"zeta": "z", "beta": "a"}), base)
+            self.assertNotEqual(signature({"alpha": "a", "zeta": "z"}), base)
+            self.assertNotEqual(signature({"zeta": "z", "alpha": "changed"}), base)
+            # Same identity as the members passed by key.
+            members = [
+                {"zeta": _write(Path(tmp) / "z.qza", "z")},
+                {"alpha": _write(Path(tmp) / "a.qza", "a")},
+            ]
+            self.assertEqual(
+                compute_input_signature(
+                    params={}, inputs={"read_sets": members}, env="e"
+                ),
+                base,
+            )
+
+    def test_saved_collection_resolves_only_member_files_in_rachis_order(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _write(folder / ".order", "raw\n")
+            _write(folder / "raw.tsv", "sample notes")
+
+            def assert_member(filename: str) -> None:
+                expected = compute_input_signature(
+                    params={}, inputs={"data": [{"raw": str(folder / filename)}]}, env="e"
+                )
+                actual = compute_input_signature(params={}, inputs={"data": tmp}, env="e")
+                self.assertEqual(actual, expected)
+
+            assert_member("raw")  # The sidecar alone leaves the member missing.
+            for filename in ("raw.qzv", "raw.qza", "raw"):
+                with self.subTest(filename=filename):
+                    _write(folder / filename, filename)
+                    assert_member(filename)
+
     def test_environment_reference_docker_with_digest(self) -> None:
         self.assertEqual(
             environment_reference(

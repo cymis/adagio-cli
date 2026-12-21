@@ -1,0 +1,139 @@
+{
+  "meta": {
+    "version": "1.0.0rc",
+    "qiime_version": "2027.1.0a1"
+  },
+  "type": "pipeline",
+  "graph": [
+    {
+      "id": "8356b55c-96c8-43bc-8a39-f6ebc0d2a4d6",
+      "kind": "plugin-action",
+      "action": "square_samples",
+      "inputs": {
+        "samples": {
+          "id": "06c6576d-e695-4a5b-a22c-a04e07e6e330",
+          "kind": "archive"
+        }
+      },
+      "plugin": "adagio_cell_demo",
+      "outputs": {
+        "squares": {
+          "id": "89397d6c-5ff7-4190-b969-bb184ebc7da5",
+          "kind": "archive"
+        }
+      },
+      "parameters": {
+        "delay_seconds": {
+          "kind": "literal",
+          "value": 9
+        }
+      }
+    },
+    {
+      "id": "f341a87b-0694-46e8-8645-2b78eb60d0e7",
+      "kind": "plugin-action",
+      "action": "add_one",
+      "inputs": {
+        "squares": {
+          "id": "89397d6c-5ff7-4190-b969-bb184ebc7da5",
+          "kind": "archive"
+        }
+      },
+      "plugin": "adagio_cell_demo",
+      "outputs": {
+        "incremented": {
+          "id": "bf487a5d-8812-45fb-9114-35b66c0662fd",
+          "kind": "archive"
+        }
+      },
+      "parameters": {}
+    },
+    {
+      "id": "30820d22-f4e5-5b67-aaae-efd8d604b5b4",
+      "kind": "plugin-action",
+      "action": "square_samples",
+      "inputs": {
+        "samples": {
+          "id": "bf487a5d-8812-45fb-9114-35b66c0662fd",
+          "kind": "archive"
+        }
+      },
+      "plugin": "adagio_cell_demo",
+      "outputs": {
+        "squares": {
+          "id": "824d6f31-4258-5351-9a57-50244e08654d",
+          "kind": "archive"
+        }
+      },
+      "parameters": {
+        "delay_seconds": {
+          "kind": "literal",
+          "value": 3
+        }
+      }
+    },
+    {
+      "id": "5102e540-665f-5402-a6c3-0a6e9a6030ec",
+      "kind": "plugin-action",
+      "action": "add_one",
+      "inputs": {
+        "squares": {
+          "id": "824d6f31-4258-5351-9a57-50244e08654d",
+          "kind": "archive"
+        }
+      },
+      "plugin": "adagio_cell_demo",
+      "outputs": {
+        "incremented": {
+          "id": "65c2f0e8-bbee-58f5-a0b0-a8923fa74af8",
+          "kind": "archive"
+        }
+      },
+      "parameters": {}
+    }
+  ],
+  "signature": {
+    "inputs": [
+      {
+        "id": "06c6576d-e695-4a5b-a22c-a04e07e6e330",
+        "ast": {
+          "name": "CounterSamples",
+          "type": "expression",
+          "fields": [],
+          "builtin": false,
+          "predicate": null
+        },
+        "name": "samples",
+        "type": "CounterSamples",
+        "required": true
+      }
+    ],
+    "outputs": [
+      {
+        "id": "bf487a5d-8812-45fb-9114-35b66c0662fd",
+        "ast": {
+          "name": "CounterSamples",
+          "type": "expression",
+          "fields": [],
+          "builtin": false,
+          "predicate": null
+        },
+        "name": "incremented",
+        "type": "CounterSamples"
+      },
+      {
+        "id": "65c2f0e8-bbee-58f5-a0b0-a8923fa74af8",
+        "ast": {
+          "name": "CounterSamples",
+          "type": "expression",
+          "fields": [],
+          "builtin": false,
+          "predicate": null
+        },
+        "name": "incremented_again",
+        "type": "CounterSamples"
+      }
+    ],
+    "parameters": []
+  }
+}

@@ -4,9 +4,10 @@ import shutil
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from rich.console import Console
+if TYPE_CHECKING:
+    from rich.console import Console
 
 HOST_MOUNT_POINT = "/host"
 STAGED_CONTAINER_PYTHON_ROOT = ".adagio-container-python"
@@ -167,6 +168,16 @@ def is_uri(value: str) -> bool:
     return "://" in value
 
 
+def is_saved_collection(path: str | Path) -> bool:
+    """Whether ``path`` is a folder written by Rachis ``ResultCollection.save``.
+
+    That save writes one archive per member plus a ``.order`` file of the
+    member keys. An unzipped single artifact is also a folder, but has no
+    ``.order``.
+    """
+    return Path(path, ".order").is_file()
+
+
 def local_source_root() -> Path:
     """Return the local `adagio-cli/src` path for container PYTHONPATH."""
     source_root = _adagio_source_root()
@@ -201,7 +212,7 @@ def record_container_output(*, log_path: Path, stdout_text: str, stderr_text: st
         pass
 
 
-def print_filtered_container_stderr(*, console: Console, stderr_text: str) -> None:
+def print_filtered_container_stderr(*, console: "Console", stderr_text: str) -> None:
     """Print relevant stderr lines while dropping known noisy platform warnings."""
     if not stderr_text:
         return

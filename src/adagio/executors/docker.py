@@ -31,6 +31,7 @@ from .telemetry import execution_timings, relay_task_progress
 from .task_contract import (
     parse_result_manifest,
     build_task_spec,
+    map_collection,
     container_log_path,
     read_json_file,
     result_manifest_path,
@@ -73,7 +74,7 @@ class DockerTaskEnvironmentLauncher(TaskEnvironmentLauncher):
             for name, value in request.archive_inputs.items()
         }
         archive_collection_inputs = {
-            name: [containerize_host_value(value) for value in values]
+            name: map_collection(values, containerize_host_value)
             for name, values in request.archive_collection_inputs.items()
         }
         metadata_inputs = {
@@ -188,7 +189,8 @@ class DockerTaskEnvironmentLauncher(TaskEnvironmentLauncher):
         host_paths = [request.cwd, request.work_path, python_root]
         for value in (
             list(request.archive_inputs.values())
-            + [item for values in request.archive_collection_inputs.values() for item in values]
+            + [item for values in request.archive_collection_inputs.values()
+               for item in (values.values() if isinstance(values, dict) else values)]
             + list(request.metadata_inputs.values())
         ):
             if is_uri(value):

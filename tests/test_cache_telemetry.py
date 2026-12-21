@@ -83,17 +83,17 @@ def worker(tmp_path, monkeypatch):
             plugins={"test": SimpleNamespace(actions={"action": Action()})}
         )
 
-    qiime = ModuleType("qiime2")
+    qiime = ModuleType("rachis")
     qiime.Artifact, qiime.Cache, qiime.Metadata = Artifact, Cache, object
-    sdk = ModuleType("qiime2.sdk")
+    sdk = ModuleType("rachis.sdk")
     sdk.PluginManager = manager
     sdk.Results = lambda names, values: SimpleNamespace(**dict(zip(names, values)))
     sdk.ResultCollection = dict
-    util = ModuleType("qiime2.core.type.util")
+    util = ModuleType("rachis.core.type.util")
     util.is_collection_type = lambda value: False
-    monkeypatch.setitem(sys.modules, "qiime2", qiime)
-    monkeypatch.setitem(sys.modules, "qiime2.sdk", sdk)
-    monkeypatch.setitem(sys.modules, "qiime2.core.type.util", util)
+    monkeypatch.setitem(sys.modules, "rachis", qiime)
+    monkeypatch.setitem(sys.modules, "rachis.sdk", sdk)
+    monkeypatch.setitem(sys.modules, "rachis.core.type.util", util)
     monkeypatch.setattr(task_exec, "_build_invocation", lambda **kwargs: "invocation")
     monkeypatch.setattr(task_exec, "action_output_context", nullcontext)
     monkeypatch.setattr(task_exec.time, "monotonic", lambda: clock[0])
@@ -242,6 +242,79 @@ def test_relay_ignores_partial_lines_and_drains_on_error(tmp_path):
         TaskTelemetry(str(path)).phase("using_cache")
         raise RuntimeError("worker failed")
     assert seen == ["checking_cache", "using_cache"]
+
+
+def test_relay_reports_cell_completions_before_worker_exit(tmp_path):
+    progress = tmp_path / "progress.jsonl"
+    arrived = threading.Condition()
+    snapshots = []
+
+    class RecordingMonitor(Monitor):
+        def update_cell_progress(self, *, task_id, total, completed, failed, cached):
+            with arrived:
+                snapshots.append((task_id, total, completed, failed, cached))
+                arrived.notify_all()
+
+    def wait_for(count):
+        # Snapshots written together are sent as one, so write them one at a time.
+        with arrived:
+            assert arrived.wait_for(lambda: len(snapshots) == count, timeout=2)
+
+    with relay_task_progress(path=progress, monitor=RecordingMonitor(), task_id="square"):
+        telemetry = TaskTelemetry(str(progress))
+        telemetry.cells(total=None, completed=0)
+        wait_for(1)
+        telemetry.cells(total=3, completed=1)
+        wait_for(2)
+        with progress.open("a") as stream:
+            for invalid in (
+                {"completed": True, "total": 3},
+                {"completed": 4, "total": 3},
+                {"completed": 2, "failed": 2, "total": 3},
+                {"completed": 1, "cached": 2, "total": 3},
+                {"completed": 1, "failed": -1, "total": None},
+            ):
+                stream.write(json.dumps({"cell_progress": invalid}) + "\n")
+            # A worker that reports only completed and total still counts.
+            stream.write('{"cell_progress":{"completed":2,"total":3}}\n')
+        wait_for(3)
+        telemetry.cells(total=3, completed=2, failed=1, cached=1)
+
+    assert snapshots == [
+        ("square", None, 0, 0, 0),
+        ("square", 3, 1, 0, 0),
+        ("square", 3, 2, 0, 0),
+        ("square", 3, 2, 1, 1),
+    ]
+
+
+def test_relay_sends_only_the_latest_cell_snapshot_of_those_that_piled_up(tmp_path):
+    progress = tmp_path / "progress.jsonl"
+    posting, release = threading.Event(), threading.Event()
+    sent = []
+
+    class SlowMonitor(Monitor):
+        def update_task_phase(self, *, task_id, phase):
+            sent.append(phase)
+
+        def update_cell_progress(self, *, task_id, total, completed, failed, cached):
+            sent.append(completed)
+            posting.set()
+            release.wait(2)
+
+    with relay_task_progress(path=progress, monitor=SlowMonitor(), task_id="square"):
+        telemetry = TaskTelemetry(str(progress))
+        telemetry.cells(total=120, completed=0)
+        assert posting.wait(2)
+        # These are written while the first post is still waiting on the adapter.
+        for completed in range(1, 61):
+            telemetry.cells(total=120, completed=completed)
+        telemetry.phase("saving")
+        for completed in range(61, 121):
+            telemetry.cells(total=120, completed=completed)
+        release.set()
+
+    assert sent == [0, "saving", 120]
 
 
 def test_worker_and_environment_times_are_separate_and_legacy_manifests_work():

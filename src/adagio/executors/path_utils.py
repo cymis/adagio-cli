@@ -2,6 +2,9 @@ import os
 from pathlib import Path
 from typing import Iterable
 
+from adagio.model.arguments import AdagioArguments
+from adagio.model.pipeline import AdagioSignature
+
 from .container_support import is_uri
 
 InputSource = str | list[str] | dict[str, str]
@@ -68,3 +71,50 @@ def append_output_suffix(destination: str, suffix: str) -> str:
     if suffix and not destination.endswith(suffix):
         return destination + suffix
     return destination
+
+
+def planned_output_paths(
+    signature: AdagioSignature, arguments: AdagioArguments, output_ids: set[str] | None
+) -> list[tuple[str, Path, bool]]:
+    """Resolve local outputs in the execution plan, using their declared Rachis type."""
+    paths = []
+    names = [output.name for output in signature.outputs]
+    for output in signature.outputs:
+        if output_ids is not None and output.id not in output_ids:
+            continue
+        collection = output.type.startswith(("Collection[", "List["))
+        suffix = ".qzv" if output.type == "Visualization" else ".qza"
+        for configured in (arguments.outputs, arguments.publish):
+            if isinstance(configured, dict) and output.name not in configured:
+                continue
+            path = resolve_output_destination(
+                output_name=output.name,
+                output_names=names,
+                outputs=configured,
+                suffix="" if collection else suffix,
+            )
+            if not is_uri(path):
+                paths.append((output.name, Path(path), collection))
+    return paths
+
+
+def check_output_overlaps(paths: list[tuple[str, Path, bool]]) -> None:
+    if not any(collection for _, _, collection in paths):
+        return
+    resolved = [(name, path.resolve(), collection) for name, path, collection in paths]
+    for name, folder, collection in resolved:
+        if not collection:
+            continue
+        for other_name, path, _ in resolved:
+            if folder == path and name == other_name:
+                continue  # Identical save and publish paths share a copy.
+            if folder == path or folder in path.parents or path in folder.parents:
+                raise ValueError(
+                    f"Collection paths overlap: {name} at {folder} and {other_name} at {path}"
+                )
+
+
+def check_collection_destination(path: Path) -> None:
+    """Only an earlier saved collection may be replaced."""
+    if path.is_symlink() or (path.exists() and not (path / ".order").is_file()):
+        raise FileExistsError(f"Collection destination already exists: {path}")

@@ -48,7 +48,7 @@ class TaskExecutionRequest:
     cwd: Path
     work_path: Path
     archive_inputs: Mapping[str, str]
-    archive_collection_inputs: Mapping[str, list[str]]
+    archive_collection_inputs: Mapping[str, list[str] | dict[str, str]]
     metadata_inputs: Mapping[str, str]
     params: Mapping[str, Any]
     metadata_column_kwargs: Mapping[str, Mapping[str, str]]

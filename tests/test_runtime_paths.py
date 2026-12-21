@@ -436,6 +436,55 @@ def _run(tmp_path, arguments_payload, *, output_dir, spec=SPEC, extra_argv=()):
     runtime_cli.run_runtime(argv, console=Console())
 
 
+@pytest.mark.parametrize("section", ["outputs", "publish"])
+def test_preflight_uses_the_collection_folder(tmp_path, monkeypatch, section):
+    spec = _spec(("task", "table", "parts"))
+    spec["signature"]["outputs"][0]["type"] = "Collection[FeatureTable[Frequency]]"
+    folder = tmp_path / "results.v1"
+    sibling = tmp_path / "results.v1.qza"
+    sibling.touch()
+    access = os.access
+    monkeypatch.setattr(
+        os, "access", lambda path, mode: Path(path) != sibling and access(path, mode)
+    )
+    args = {"inputs": {"table": "/t.qza"}, section: {"parts": str(folder)}}
+    _check(args, tmp_path / "job", spec=spec)
+    assert not folder.exists()
+
+    folder.mkdir()
+    (folder / "notes").write_text("keep")
+    with pytest.raises(SystemExit, match=re.escape(str(folder))):
+        _check(args, tmp_path / "job", spec=spec)
+    assert (folder / "notes").read_text() == "keep"
+    (folder / "notes").unlink()
+    (folder / ".order").touch()
+    _check(args, tmp_path / "job", spec=spec)
+
+
+def test_preflight_rejects_nested_collection_destinations(tmp_path):
+    spec = _spec(("task", "table", "parts"))
+    spec["signature"]["outputs"][0]["type"] = "Collection[FeatureTable[Frequency]]"
+    parent = tmp_path / "publish"
+    args = {"inputs": {"table": "/t.qza"}, "publish": {"parts": str(parent)}}
+    with pytest.raises(SystemExit, match="overlap"):
+        _check(args, parent / "normal", spec=spec)
+    assert not parent.exists()
+
+
+def test_preflight_checks_overlaps_across_active_outputs(tmp_path):
+    spec = _spec(("A", "table_a", "a"), ("B", "table_b", "b"))
+    spec["signature"]["outputs"][0]["type"] = "Collection[FeatureTable[Frequency]]"
+    parent = tmp_path / "parts"
+    args = {
+        "inputs": {"table_a": "/a.qza", "table_b": "/b.qza"},
+        "publish": {"a": str(parent), "b": str(parent / "result")},
+    }
+    with pytest.raises(SystemExit, match="overlap"):
+        _check(args, tmp_path / "job", spec=spec)
+    _check(args, tmp_path / "job", spec=spec, targets={"B"})
+    assert not parent.exists()
+
+
 def test_a_relative_publish_path_stops_the_job_before_any_step_runs(tmp_path):
     with patch("adagio.executors.select_default_executor") as select:
         with pytest.raises(SystemExit, match="output:rarefied"):

@@ -1,6 +1,6 @@
 [project]
 name = "adagio-cli"
-version = "0.1.4"
+version = "0.1.5"
 description = "Command-line runner for Adagio pipeline files."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -83,7 +83,7 @@ plugins = ['pydantic.mypy']
 
 [[tool.mypy.overrides]]
 
-module = ["qiime2.*"]
+module = ["rachis.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

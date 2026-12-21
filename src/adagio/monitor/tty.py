@@ -32,6 +32,11 @@ class _TaskState:
     started_at: float | None = None
     finished_at: float | None = None
     last_rendered_elapsed_seconds: int | None = None
+    cell_progress: tuple[int, int] | None = None
+
+    @property
+    def counter(self) -> tuple[int, int]:
+        return self.cell_progress or (self.completed_subtasks, self.total_subtasks)
 
 
 class RichMonitor(Monitor):
@@ -109,6 +114,24 @@ class RichMonitor(Monitor):
             task = self._task_lookup.get(task_id)
             if task is not None:
                 task.status = phase
+                self._refresh_row(task)
+
+    def update_cell_progress(
+        self,
+        *,
+        task_id: str,
+        total: int | None,
+        completed: int,
+        failed: int,
+        cached: int,
+    ) -> None:
+        if total is None:
+            # Nothing to show until the cells have been planned.
+            return
+        with self._lock:
+            task = self._task_lookup.get(task_id)
+            if task is not None:
+                task.cell_progress = (completed, total)
                 self._refresh_row(task)
 
     def advance_task(
@@ -210,8 +233,9 @@ class RichMonitor(Monitor):
         badge_plain = badge_text.ljust(BADGE_WIDTH)
         badge = f"[bold {color}]{badge_plain}[/]"
         label = _compact_label(task.label, LABEL_WIDTH).ljust(LABEL_WIDTH)
-        bar = _bar_text(task.completed_subtasks, task.total_subtasks, color, BAR_WIDTH)
-        counter = f"{task.completed_subtasks}/{task.total_subtasks}"
+        completed, total = task.counter
+        bar = _bar_text(completed, total, color, BAR_WIDTH)
+        counter = f"{completed}/{total}"
         elapsed = _elapsed(task)
         error = ""
         if task.status == "failed" and task.error:
@@ -253,7 +277,11 @@ class RichMonitor(Monitor):
         distance = self._distance_from_bottom(task)
         elapsed = _elapsed(task)
         padded = elapsed.rjust(max(ELAPSED_WIDTH, len(elapsed)))
-        self._console.control(Control.move_to_column(ELAPSED_COLUMN, y=-distance))
+        completed, total = task.counter
+        extra_width = max(0, len(f"{completed}/{total}") - COUNTER_WIDTH)
+        self._console.control(
+            Control.move_to_column(ELAPSED_COLUMN + extra_width, y=-distance)
+        )
         self._console.out(padded, end="")
         self._restore_cursor(distance)
 

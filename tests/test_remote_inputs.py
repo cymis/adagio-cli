@@ -266,7 +266,7 @@ def fake_qiime(monkeypatch):
         assert Path(path).read_bytes() == PAYLOAD
         return artifact
 
-    qiime = ModuleType("qiime2")
+    qiime = ModuleType("rachis")
     qiime.Artifact = SimpleNamespace(load=load)
 
     def load_metadata(path):
@@ -281,10 +281,10 @@ def fake_qiime(monkeypatch):
         "adagio.cli.task_exec.zipfile.is_zipfile",
         lambda path: Path(path).read_bytes() == PAYLOAD or is_zipfile(path),
     )
-    util = ModuleType("qiime2.sdk.util")
+    util = ModuleType("rachis.sdk.util")
     util.parse_type = Type
-    monkeypatch.setitem(sys.modules, "qiime2", qiime)
-    monkeypatch.setitem(sys.modules, "qiime2.sdk.util", util)
+    monkeypatch.setitem(sys.modules, "rachis", qiime)
+    monkeypatch.setitem(sys.modules, "rachis.sdk.util", util)
     return loads
 
 
@@ -360,7 +360,7 @@ def test_worker_stages_polymorphic_input_without_parsing_display_type(
     def unexpected_parse_type(text):
         raise AssertionError("Staging must defer semantic type checking to the action")
 
-    monkeypatch.setattr(sys.modules["qiime2.sdk.util"], "parse_type", unexpected_parse_type)
+    monkeypatch.setattr(sys.modules["rachis.sdk.util"], "parse_type", unexpected_parse_type)
     staged, records = _stage_remote_inputs(spec)
     assert Path(staged["archive_inputs"]["data"]).read_bytes() == PAYLOAD
     assert records[0]["type"] == INFO["type"]
