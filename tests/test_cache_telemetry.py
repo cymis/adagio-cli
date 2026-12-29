@@ -8,6 +8,7 @@ from contextlib import contextmanager, nullcontext
 from types import ModuleType, SimpleNamespace
 
 import pytest
+import yaml
 
 from adagio.cli import task_exec
 from adagio.executors.telemetry import (
@@ -48,6 +49,7 @@ def worker(tmp_path, monkeypatch):
 
     class Pool:
         index = {"invocation": {"result": "artifact-id"}}
+        entered = False
 
         def create_index(self):
             spend(3)
@@ -55,6 +57,13 @@ def worker(tmp_path, monkeypatch):
         def load(self, key):
             spend(4)
             return Artifact()
+
+        def __enter__(self):
+            self.entered = True
+            self.cache.named_pool = self
+
+        def __exit__(self, *args):
+            self.cache.named_pool = None
 
     pool = Pool()
 
@@ -69,13 +78,9 @@ def worker(tmp_path, monkeypatch):
         def __exit__(self, *args):
             return False
 
-        @contextmanager
         def create_pool(self, **kwargs):
-            self.named_pool = pool
-            try:
-                yield pool
-            finally:
-                self.named_pool = None
+            pool.cache = self
+            return pool
 
     def manager():
         spend(1)
@@ -170,19 +175,39 @@ def test_missing_cached_output_falls_back_to_action(worker):
     assert result["reused"] is False
 
 
-def test_failed_lookup_never_announces_computation(worker):
+def test_unreadable_index_runs_the_action_without_reuse(worker, capsys):
     spec, calls, pool = worker
 
     def fail():
-        raise OSError("unreadable cache")
+        raise OSError("unreadable\n  cache")
 
     pool.create_index = fail
-    with pytest.raises(OSError, match="unreadable cache"):
-        execute(spec)
-    from pathlib import Path
+    phases, result = execute(spec)
+    assert phases == ["preparing_cache", "checking_cache", "running", "saving"]
+    assert len(calls) == 1
+    assert result["reused"] is False
+    # Rachis indexes the pool an action runs inside, and would fail the same way.
+    assert pool.entered is False
+    assert capsys.readouterr().err == (
+        "Reuse skipped: the stored results could not be indexed "
+        "(OSError: unreadable cache).\n"
+    )
 
-    assert "running" not in Path(spec["progress_path"]).read_text()
-    assert calls == []
+
+def test_python_object_in_provenance_is_read_as_matching_nothing():
+    record = """
+parameters:
+-   sampling_depth: !!python/object/apply:numpy._core.multiarray.scalar
+    - !!python/object/apply:numpy.dtype
+        args: [i8, false, true]
+    - !!binary |
+        AQAAAAAAAAA=
+-   with_replacement: false
+"""
+    assert task_exec._index_pool(SimpleNamespace(create_index=lambda: None))
+    depth, replacement = yaml.safe_load(record)["parameters"]
+    assert replacement == {"with_replacement": False}
+    assert depth != yaml.safe_load(record)["parameters"][0]
 
 
 def test_progress_arrives_while_real_subprocess_is_still_running(tmp_path):

@@ -168,6 +168,10 @@ and saving that result, and finishes as **Reused cached result**. Only a miss
 reports **Running action**. Tasks with reuse disabled report **Preparing task**
 then **Running action**. Environment startup remains visible separately.
 
+If the stored results cannot be indexed, the task writes one `Reuse skipped:`
+line with the reason to its node log and runs as a miss. Its own result is not
+stored for later runs.
+
 Each successful task records monotonic timings in the `task_finished` event's
 `timings` metadata and in its node log (persisted by `--log-dir`). The app's node
 log viewer exposes the same breakdown. Useful fields, in seconds:
