@@ -135,13 +135,17 @@ def _run_task(spec: dict[str, Any]) -> None:
         if recycle_pool is not None and cache is None:
             raise ValueError("A recycle pool requires a configured cache path.")
 
+        recycle_context = nullcontext()
         if recycle_pool is not None:
             telemetry.phase("checking_cache")
             lookup_started = time.monotonic()
             with telemetry.measure("cache_pool_seconds"):
-                recycle_context = cache.create_pool(key=recycle_pool, reuse=True)
-        else:
-            recycle_context = nullcontext()
+                pool = cache.create_pool(key=recycle_pool, reuse=True)
+            # Rachis indexes the pool an action runs inside, so a pool that
+            # cannot be indexed is not entered at all.
+            with telemetry.measure("cache_index_seconds"):
+                if _index_pool(pool):
+                    recycle_context = pool
         with recycle_context:
             cached_results = _load_cached_results(
                 cache=cache,
@@ -455,6 +459,34 @@ def _materialize_defaults(*, action: Any, kwargs: dict[str, Any]) -> None:
             kwargs[name] = spec.default
 
 
+def _index_pool(pool: Any) -> bool:
+    """Index the stored results of a pool. False if they cannot be indexed.
+
+    A step must not fail because earlier results could not be looked up, so
+    the caller runs it as if nothing were stored.
+    """
+    import yaml
+
+    # Rachis writes a value it has no YAML form for, such as a numpy number, as
+    # a Python object tag, then refuses that tag when it reads the record back,
+    # which stops the whole index. Such a value is read as one that equals
+    # nothing: its record is never matched, and every other record still is.
+    yaml.SafeLoader.add_multi_constructor(
+        "tag:yaml.org,2002:python/", lambda loader, suffix, node: object()
+    )
+    try:
+        pool.create_index()
+    except Exception as exc:
+        reason = " ".join(f"{type(exc).__name__}: {exc}".split())
+        print(
+            f"Reuse skipped: the stored results could not be indexed ({reason}).",
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
+    return True
+
+
 def _load_cached_results(
     *,
     cache: Any,
@@ -470,8 +502,6 @@ def _load_cached_results(
     if named_pool is None:
         return None
 
-    with telemetry.measure("cache_index_seconds"):
-        named_pool.create_index()
     with telemetry.measure("cache_match_seconds"):
         invocation = _build_invocation(plugin=plugin, action=action, kwargs=kwargs)
     if invocation not in named_pool.index:
