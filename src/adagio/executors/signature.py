@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import urldefrag
 from typing import Any, Iterable, Mapping
 
-from .container_support import is_saved_collection, is_uri
+from .container_support import collection_member_path, is_saved_collection, is_uri
 
 # Read files in bounded chunks so a large fastq/manifest never has to be held in
 # memory in full just to fingerprint it.
@@ -66,12 +66,8 @@ def hash_file_bytes(path: str | Path) -> str:
 
 
 def _collection_member_digest(folder: Path, key: str) -> str:
-    """Match the file that Rachis ResultCollection.load selects for this key."""
-    for suffix in ("", ".qza", ".qzv"):
-        member = folder / f"{key}{suffix}"
-        if member.is_file():
-            return hash_file_bytes(member)
-    return f"missing:{folder / key}"
+    member = collection_member_path(folder, key)
+    return hash_file_bytes(member) if member else f"missing:{folder / key}"
 
 
 def _collection_digest(folder: Path) -> list[dict[str, str]]:

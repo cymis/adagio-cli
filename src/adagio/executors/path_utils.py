@@ -5,7 +5,7 @@ from typing import Iterable
 from adagio.model.arguments import AdagioArguments
 from adagio.model.pipeline import AdagioSignature
 
-from .container_support import is_uri
+from .container_support import collection_member_path, is_uri
 
 InputSource = str | list[str] | dict[str, str]
 
@@ -115,6 +115,22 @@ def check_output_overlaps(paths: list[tuple[str, Path, bool]]) -> None:
 
 
 def check_collection_destination(path: Path) -> None:
-    """Only an earlier saved collection may be replaced."""
+    """Only a folder holding an earlier saved collection and nothing else may be replaced."""
     if path.is_symlink() or (path.exists() and not (path / ".order").is_file()):
         raise FileExistsError(f"Collection destination already exists: {path}")
+    if not path.exists():
+        return
+    # Replacing removes the whole folder, so everything in it must be the
+    # collection's own. Finder adds .DS_Store to a folder a person has opened.
+    keys = (path / ".order").read_text(encoding="utf-8").splitlines()
+    own = {
+        path / ".order",
+        path / ".DS_Store",
+        *(collection_member_path(path, key) for key in keys),
+    }
+    extra = sorted(entry.name for entry in path.iterdir() if entry not in own)
+    if extra:
+        raise FileExistsError(
+            f"Collection destination holds other files or folders: {path} "
+            f"({', '.join(extra)})"
+        )

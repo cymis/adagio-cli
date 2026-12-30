@@ -461,6 +461,26 @@ def test_preflight_uses_the_collection_folder(tmp_path, monkeypatch, section):
     _check(args, tmp_path / "job", spec=spec)
 
 
+@pytest.mark.parametrize("members", [[], ["a"]])
+def test_preflight_refuses_a_collection_folder_holding_other_files(tmp_path, members):
+    spec = _spec(("task", "table", "parts"))
+    spec["signature"]["outputs"][0]["type"] = "Collection[FeatureTable[Frequency]]"
+    folder = tmp_path / "parts"
+    folder.mkdir()
+    (folder / ".order").write_text("".join(f"{key}\n" for key in members))
+    for key in members:
+        (folder / f"{key}.qza").touch()
+    (folder / "notes.tsv").write_text("keep")
+    args = {"inputs": {"table": "/t.qza"}, "publish": {"parts": str(folder)}}
+
+    with pytest.raises(SystemExit, match=re.escape(f"{folder} (notes.tsv)")):
+        _check(args, tmp_path / "job", spec=spec)
+    assert (folder / "notes.tsv").read_text() == "keep"
+
+    (folder / "notes.tsv").unlink()
+    _check(args, tmp_path / "job", spec=spec)
+
+
 def test_preflight_rejects_nested_collection_destinations(tmp_path):
     spec = _spec(("task", "table", "parts"))
     spec["signature"]["outputs"][0]["type"] = "Collection[FeatureTable[Frequency]]"

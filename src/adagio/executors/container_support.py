@@ -178,6 +178,15 @@ def is_saved_collection(path: str | Path) -> bool:
     return Path(path, ".order").is_file()
 
 
+def collection_member_path(folder: Path, key: str) -> Path | None:
+    """The file Rachis ``ResultCollection.load`` selects for ``key``, if any."""
+    for suffix in ("", ".qza", ".qzv"):
+        member = folder / f"{key}{suffix}"
+        if member.is_file():
+            return member
+    return None
+
+
 def local_source_root() -> Path:
     """Return the local `adagio-cli/src` path for container PYTHONPATH."""
     source_root = _adagio_source_root()

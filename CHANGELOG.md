@@ -12,6 +12,7 @@ using [PEP 440](https://packaging.python.org/en/latest/specifications/version-sp
 
 - Reuses stored results again after a step leaves a record that cannot be read back. With reuse on, once a pipeline had run `diversity alpha-rarefaction`, every later step failed, and so did every later run on the same cache. Such a record is now never matched, and every other stored result is reused as before.
 - Runs a step without reuse when the stored results cannot be indexed for any other reason, and prints `Reuse skipped:` with the cause. Before, the step failed.
+- Refuses to replace a saved collection's folder when it holds anything besides that collection, and names what it found. Before, saving the collection again deleted every other file in the folder.
 
 ## 0.1.5 - 2026-12-21
 
