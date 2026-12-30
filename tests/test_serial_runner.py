@@ -11,7 +11,7 @@ from adagio.executors.common import plan_execution_order
 from adagio.executors.serial_runner import resolve_pipeline_input, run_serial_pipeline
 from adagio.executors.serial_runner import SerialExecutionState
 from adagio.executors.task_environments import TaskEnvironmentExecutor
-from adagio.executors.task_environments import _save_outputs
+from adagio.executors.task_environments import _copy_collection, _save_outputs
 from adagio.model.arguments import AdagioArguments
 from adagio.model.task import InputVal, PluginActionTask
 from adagio.monitor.api import Monitor
@@ -238,6 +238,8 @@ class SerialRunnerOutputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             self._run_collection_output(root, {"zeta": "z", "alpha": "a"})
+            # Finder leaves this in a folder a person has opened.
+            (root / "published" / "parts" / ".DS_Store").touch()
             self._run_collection_output(root, {"mid": "m"})
 
             for folder in (root / "outputs" / "parts", root / "published" / "parts"):
@@ -245,6 +247,43 @@ class SerialRunnerOutputTests(unittest.TestCase):
                     sorted(path.name for path in folder.iterdir()),
                     [".order", "mid.qza"],
                 )
+
+    def test_rerun_refuses_a_collection_folder_holding_other_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            saved, published = root / "outputs" / "parts", root / "published" / "parts"
+            self._run_collection_output(root, {"old": "original"})
+            (published / "notes.tsv").write_text("keep", encoding="utf-8")
+
+            with self.assertRaisesRegex(FileExistsError, r"notes\.tsv"):
+                self._run_collection_output(root, {"new": "replacement"})
+
+            self.assertEqual(
+                sorted(path.name for path in published.iterdir()),
+                [".order", "notes.tsv", "old.qza"],
+            )
+            self.assertEqual((published / "notes.tsv").read_text(), "keep")
+            self.assertEqual((saved / "old.qza").read_text(), "original")
+
+    def test_copy_checks_the_folder_again_before_replacing_it(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source, destination = root / "work" / "parts", root / "published" / "parts"
+            for folder, key in ((source, "new"), (destination, "old")):
+                folder.mkdir(parents=True)
+                (folder / ".order").write_text(f"{key}\n", encoding="utf-8")
+                (folder / f"{key}.qza").write_text(key, encoding="utf-8")
+            (destination / "notes.tsv").write_text("keep", encoding="utf-8")
+
+            with self.assertRaisesRegex(FileExistsError, r"notes\.tsv"):
+                _copy_collection(source, destination)
+
+            self.assertEqual(
+                sorted(path.name for path in destination.iterdir()),
+                [".order", "notes.tsv", "old.qza"],
+            )
+            self.assertEqual((destination / "notes.tsv").read_text(), "keep")
+            self.assertEqual(list(destination.parent.iterdir()), [destination])
 
     def test_collection_output_never_merges_into_another_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
